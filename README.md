@@ -3,8 +3,8 @@
 Claim management for a motor vehicle repair business. The interface is in Polish; code and
 documentation are in English.
 
-Built so far: accounts, sign-in, manager and advisor roles, and the claims API with its permissions.
-There are no claim screens yet.
+Built so far: accounts, sign-in and roles; claim list, creation, details and history; the estimate
+and approval deadlines; and the list of non-working days that managers edit.
 
 ## Run it
 
@@ -21,6 +21,16 @@ npm start
 your own. Managers then add everyone else on the "Pracownicy" page.
 
 If a manager forgets their password: `npm run account -- reset-password you@example.com`.
+
+## Deadlines
+
+Monday to Saturday count; Sundays and the dates on the "Dni wolne" page do not (Warsaw time).
+
+- Assessment and estimate, 48 hours: the same clock time two counted days after the claim is
+  created. A claim created on a Sunday or holiday has until the end of the second counted day.
+- Approval, 7 days: the end of the seventh counted day after the day of the estimate.
+
+Deadlines are calculated when shown, so editing the list also changes those of existing claims.
 
 ## Develop
 

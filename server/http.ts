@@ -27,6 +27,15 @@ export class ApiError extends Error {
 export const text = (max: number) =>
   z.string({ error: 'required' }).trim().min(1, 'required').max(max, 'too_long');
 
+const dateMessage = (issue: { input?: unknown }) =>
+  issue.input === undefined || issue.input === '' ? 'required' : 'invalid_date';
+
+/** A real calendar day as YYYY-MM-DD. */
+export const calendarDate = z.iso.date({ error: dateMessage });
+
+/** A Warsaw day and clock time as YYYY-MM-DDTHH:mm, the value of a datetime-local input. */
+export const localDateTime = z.iso.datetime({ local: true, precision: -1, error: dateMessage });
+
 export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   let body: unknown;
   try {

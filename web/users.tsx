@@ -1,7 +1,7 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Role, User } from '../server/users.ts';
-import { api, RequestError } from './api.ts';
-import { ErrorNote, Field, SubmitButton, useSubmit } from './form.tsx';
+import { api } from './api.ts';
+import { Dialog, ErrorNote, Field, LoadState, SubmitButton, useLoad, useSubmit } from './form.tsx';
 import { roleNames } from './messages.ts';
 
 type View =
@@ -9,28 +9,6 @@ type View =
   | { kind: 'edit'; user: User }
   | { kind: 'reset'; user: User }
   | { kind: 'password'; user: User; password: string };
-
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <h2>{title}</h2>
-      {children}
-    </dialog>
-  );
-}
 
 function UserForm({
   user,
@@ -139,27 +117,15 @@ function ResetForm({
 }
 
 export function UsersPage({ me, onSelfChanged }: { me: User; onSelfChanged: (user: User) => void }) {
-  const [users, setUsers] = useState<User[] | null>(null);
-  const [loadError, setLoadError] = useState<RequestError | null>(null);
+  const { data, error, reload } = useLoad<{ users: User[] }>('/users');
+  const users = data?.users;
   const [view, setView] = useState<View | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setUsers((await api<{ users: User[] }>('GET', '/users')).users);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(error instanceof RequestError ? error : new RequestError('internal'));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const close = () => setView(null);
   function saved(user: User, password?: string) {
     setView(password ? { kind: 'password', user, password } : null);
     if (user.id === me.id) onSelfChanged(user);
-    void load();
+    void reload();
   }
 
   return (
@@ -170,9 +136,7 @@ export function UsersPage({ me, onSelfChanged }: { me: User; onSelfChanged: (use
           Dodaj pracownika
         </button>
       </div>
-      <ErrorNote error={loadError} />
-      {loadError && <button type="button" onClick={() => void load()}>Spróbuj ponownie</button>}
-      {!users && !loadError && <output className="muted">Wczytywanie…</output>}
+      <LoadState data={data} error={error} onRetry={reload} />
       {users && (
         <table>
           <thead>
