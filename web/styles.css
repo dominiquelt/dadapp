@@ -65,6 +65,20 @@ main {
   gap: 24px;
 }
 
+main.wide {
+  max-width: 1480px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* The claim list has many columns, so words must not be split to squeeze them in. */
+main.wide th,
+main.wide td {
+  overflow-wrap: break-word;
+}
+
 main.narrow {
   max-width: 408px;
   padding-top: 12vh;
@@ -94,6 +108,7 @@ main.narrow {
 }
 
 .app-header nav a {
+  white-space: nowrap;
   padding: 16px 0 13px;
   border-bottom: 3px solid transparent;
   color: var(--muted);
@@ -339,7 +354,7 @@ table {
 
 th,
 td {
-  padding: 10px 16px;
+  padding: 10px 12px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
@@ -384,11 +399,17 @@ tr.inactive {
 }
 
 .badge {
+  white-space: nowrap;
   padding: 1px 8px;
   font-size: 0.875rem;
   font-weight: 600;
   background: #e6eef2;
   border-radius: 4px;
+}
+
+.badge-done {
+  color: var(--success);
+  background: var(--success-surface);
 }
 
 .badge-soon,
@@ -509,6 +530,82 @@ tr.inactive {
 }
 
 /* On phones each table row becomes a block with labelled values. */
+.values {
+  display: grid;
+  gap: 4px;
+}
+
+.values div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.values dt {
+  color: var(--muted);
+}
+
+.values dd {
+  text-align: right;
+}
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.checklist li.is-missing {
+  color: var(--warning);
+  background: var(--warning-surface);
+}
+
+.checklist select {
+  min-height: 36px;
+  padding: 4px 8px;
+  font: inherit;
+}
+
+/* Below this width the claim list shows one card per claim. */
+@media (max-width: 1200px) {
+  main.wide table,
+  main.wide tbody {
+    display: block;
+  }
+
+  main.wide thead {
+    display: none;
+  }
+
+  main.wide tr {
+    display: block;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  main.wide tbody th,
+  main.wide td {
+    display: block;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  main.wide td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--muted);
+  }
+}
+
 @media (max-width: 720px) {
   main {
     padding: 24px 16px;

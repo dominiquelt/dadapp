@@ -46,6 +46,8 @@ export const filterKeys = [
   'do',
   'etap',
   'termin',
+  'ogledziny',
+  'dokumenty',
 ] as const;
 export type Filters = Partial<Record<(typeof filterKeys)[number], string>>;
 
@@ -60,7 +62,7 @@ const fold = (value: string) => value.toLocaleLowerCase('pl');
 const squash = (value: string) => fold(value).replace(/\s+/g, '');
 
 export function filterClaims(claims: ClaimView[], filters: Filters, now: number): ClaimView[] {
-  const { numer, rejestracja, pojazd, doradca, od, etap, termin } = filters;
+  const { numer, rejestracja, pojazd, doradca, od, etap, termin, ogledziny, dokumenty } = filters;
   const to = filters.do;
   const words = fold(pojazd ?? '').split(/\s+/).filter(Boolean);
   return claims.filter((claim) => {
@@ -74,7 +76,9 @@ export function filterClaims(claims: ClaimView[], filters: Filters, now: number)
       (!od || created >= od) &&
       (!to || created <= to) &&
       (!etap || stageOf(claim) === stageParams[etap]) &&
-      (!termin || urgencyOf(claim, now) === urgencyParams[termin])
+      (!termin || urgencyOf(claim, now) === urgencyParams[termin]) &&
+      (!ogledziny || ogledziny === (claim.inspectionDone ? 'wykonane' : 'czeka')) &&
+      (!dokumenty || dokumenty === (claim.documents.missing.length > 0 ? 'braki' : 'komplet'))
     );
   });
 }
@@ -115,13 +119,20 @@ const comparators: Record<Sort, (a: ClaimView, b: ClaimView) => number> = {
 export const sortClaims = (claims: ClaimView[], sort: Sort) =>
   claims.toSorted((a, b) => comparators[sort](a, b) || b.id - a.id);
 
-export type Counts = Record<'total' | 'recent' | 'assessment' | 'approval' | 'overdue' | 'soon', number>;
+export type Counts = Record<
+  'total' | 'recent' | 'inspection' | 'documents' | 'assessment' | 'approval' | 'overdue' | 'soon',
+  number
+>;
 
 export function countClaims(claims: ClaimView[], now: number): Counts {
   const since = newSince(now);
-  const counts = { total: 0, recent: 0, assessment: 0, approval: 0, overdue: 0, soon: 0 };
+  const counts = {
+    total: 0, recent: 0, inspection: 0, documents: 0, assessment: 0, approval: 0, overdue: 0, soon: 0,
+  };
   for (const claim of claims) {
     counts.total++;
+    if (!claim.inspectionDone) counts.inspection++;
+    if (claim.documents.missing.length > 0) counts.documents++;
     if (toWarsaw(claim.createdAt).date >= since) counts.recent++;
     const stage = stageOf(claim);
     if (stage !== 'approved') counts[stage]++;

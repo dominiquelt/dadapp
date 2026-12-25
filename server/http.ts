@@ -54,8 +54,8 @@ export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> 
   throw new ApiError(400, 'validation_failed', fields);
 }
 
-export function readId(c: Context): number {
-  const raw = c.req.param('id') ?? '';
+export function readId(c: Context, name = 'id'): number {
+  const raw = c.req.param(name) ?? '';
   if (!/^[1-9]\d{0,14}$/.test(raw)) throw new ApiError(404, 'not_found');
   return Number(raw);
 }

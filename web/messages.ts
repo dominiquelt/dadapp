@@ -30,6 +30,10 @@ const messages: Record<string, string> = {
   approval_recorded: 'Najpierw usuń datę zatwierdzenia kosztorysu.',
   estimate_missing: 'Najpierw zapisz sporządzenie kosztorysu.',
   holiday_exists: 'Ten dzień jest już na liście.',
+  invalid_number: 'Podaj liczbę nie mniejszą niż 0, z najwyżej dwoma miejscami po przecinku.',
+  number_too_big: 'Wartość jest za duża.',
+  // Documents
+  document_exists: 'Taki dokument jest już na liście (być może wycofany).',
   // Sign-in and accounts
   invalid_credentials: 'Nieprawidłowy adres e-mail lub hasło.',
   too_many_attempts: 'Zbyt wiele prób. Spróbuj ponownie za 15 minut.',

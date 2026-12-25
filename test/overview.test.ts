@@ -22,6 +22,14 @@ function claim(id: number, patch: Partial<ClaimView> = {}): ClaimView {
     estimateApprovedOn: null,
     assessmentDeadline: deadline('2027-03-11T09:00:00.000Z'),
     approvalDeadline: null,
+    inspectionDate: null,
+    inspectionDone: false,
+    totalNet: null,
+    bodyworkHours: null,
+    paintingHours: null,
+    paintingMaterialsCost: null,
+    partsCost: null,
+    documents: { required: 0, received: 0, missing: [] },
     ...patch,
   };
 }
@@ -47,14 +55,18 @@ const approved = claim(3, {
   createdAt: '2027-03-01T10:00:00.000Z',
   approvalDeadline: deadline('2027-03-09T23:00:00.000Z', '2027-03-04T23:00:00.000Z'),
 });
-const open = claim(4, { assessmentDeadline: deadline('2027-03-15T09:00:00.000Z') });
+const open = claim(4, {
+  assessmentDeadline: deadline('2027-03-15T09:00:00.000Z'),
+  inspectionDone: true,
+  documents: { required: 2, received: 1, missing: ['Dowód'] },
+});
 const claims = [soon, overdue, approved, open];
 const ids = (list: ClaimView[]) => list.map(({ id }) => id);
 
 test('counts follow the first outstanding step and its deadline', () => {
   assert.deepEqual(claims.map(stageOf), ['assessment', 'approval', 'approved', 'assessment']);
   assert.deepEqual(countClaims(claims, now), {
-    total: 4, recent: 2, assessment: 2, approval: 1, overdue: 1, soon: 1,
+    total: 4, recent: 2, inspection: 3, documents: 1, assessment: 2, approval: 1, overdue: 1, soon: 1,
   });
 });
 
@@ -78,6 +90,10 @@ test('every filter narrows the list, and they combine', () => {
   assert.deepEqual(found({ termin: 'blisko' }), [1]);
   assert.deepEqual(found({ termin: 'w' }), [4]);
   assert.deepEqual(found({ etap: 'ocena', termin: 'po' }), []);
+  assert.deepEqual(found({ ogledziny: 'czeka' }), [1, 2, 3]);
+  assert.deepEqual(found({ ogledziny: 'wykonane' }), [4]);
+  assert.deepEqual(found({ dokumenty: 'braki' }), [4]);
+  assert.deepEqual(found({ dokumenty: 'komplet' }), [1, 2, 3]);
   // A value typed into the address by hand matches nothing instead of being ignored.
   assert.deepEqual(found({ etap: 'xyz' }), []);
 });

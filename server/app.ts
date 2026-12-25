@@ -6,6 +6,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { createAuthRoutes, requireOwnPassword, requireSession } from './auth.ts';
 import { claimRoutes } from './claims.ts';
 import type { Db } from './db.ts';
+import { documentTypeRoutes } from './documents.ts';
 import { holidayRoutes } from './holiday-routes.ts';
 import { ApiError, type AppEnv } from './http.ts';
 import { userRoutes } from './user-routes.ts';
@@ -47,6 +48,7 @@ export function createApp(db: Db) {
     .route('/users', userRoutes)
     .route('/claims', claimRoutes)
     .route('/holidays', holidayRoutes)
+    .route('/document-types', documentTypeRoutes)
     .all('*', () => {
       throw new ApiError(404, 'not_found');
     });
