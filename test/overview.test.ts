@@ -20,6 +20,15 @@ function claim(id: number, patch: Partial<ClaimView> = {}): ClaimView {
     createdAt: '2027-03-09T09:00:00.000Z',
     estimateCreatedAt: null,
     estimateApprovedOn: null,
+    approvalStatus: 'not_submitted',
+    approvalNotes: '',
+    liabilityStatus: 'not_requested',
+    liabilityInquiryOn: null,
+    liabilityAnsweredOn: null,
+    partsStatus: 'not_ordered',
+    partsOrderedOn: null,
+    partsNotes: '',
+    repairOrders: [],
     assessmentDeadline: deadline('2027-03-11T09:00:00.000Z'),
     approvalDeadline: null,
     inspectionDate: null,
@@ -52,6 +61,7 @@ const overdue = claim(2, {
 const approved = claim(3, {
   ...estimated,
   estimateApprovedOn: '2027-03-05',
+  approvalStatus: 'approved',
   createdAt: '2027-03-01T10:00:00.000Z',
   approvalDeadline: deadline('2027-03-09T23:00:00.000Z', '2027-03-04T23:00:00.000Z'),
 });
@@ -67,6 +77,7 @@ test('counts follow the first outstanding step and its deadline', () => {
   assert.deepEqual(claims.map(stageOf), ['assessment', 'approval', 'approved', 'assessment']);
   assert.deepEqual(countClaims(claims, now), {
     total: 4, recent: 2, inspection: 3, documents: 1, assessment: 2, approval: 1, overdue: 1, soon: 1,
+    refused: 0, liability: 0, partsToOrder: 1, partsAwaited: 0, orderMissing: 1,
   });
 });
 

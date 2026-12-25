@@ -17,8 +17,13 @@ import {
   stageNames,
   stageOf,
 } from './overview.ts';
+import { ApprovalNote, NextSteps } from './process.tsx';
+import { approvalParams, liabilityParams, orderParams, partsParams } from './statuses.ts';
 
 type SetParam = (key: string, value: string) => void;
+
+const choices = (params: Record<string, { label: string }>) =>
+  Object.entries(params).map(([value, { label }]): [string, string] => [value, label]);
 
 function ClaimFilters({
   claims,
@@ -76,6 +81,10 @@ function ClaimFilters({
         ['komplet', 'Komplet'],
         ['niewybrane', 'Nie wybrano'],
       ])}
+      {select('zatwierdzenie', 'Status zatwierdzenia', choices(approvalParams))}
+      {select('odpowiedzialnosc', 'Odpowiedzialność', choices(liabilityParams))}
+      {select('czesci', 'Części', choices(partsParams))}
+      {select('zlecenie', 'Zlecenie naprawy', choices(orderParams))}
       {field('od', 'Utworzono od', 'date')}
       {field('do', 'Utworzono do', 'date')}
       <Select label="Sortowanie" value={sort} onValue={(value) => onParam('sortuj', value)}>
@@ -170,6 +179,7 @@ export function ClaimsPage({ me }: { me: User }) {
               <th scope="col">Oględziny i dokumenty</th>
               <th scope="col">Ocena i kosztorys (48 godz.)</th>
               <th scope="col">Zatwierdzenie (7 dni)</th>
+              <th scope="col">Dalsze kroki</th>
             </tr>
           </thead>
           <tbody>
@@ -191,11 +201,15 @@ export function ClaimsPage({ me }: { me: User }) {
                   <DeadlineStatus deadline={claim.assessmentDeadline} />
                 </td>
                 <td data-label="Zatwierdzenie">
+                  <ApprovalNote claim={claim} />
                   {claim.approvalDeadline ? (
                     <DeadlineStatus deadline={claim.approvalDeadline} />
                   ) : (
                     <span className="muted">Po kosztorysie</span>
                   )}
+                </td>
+                <td data-label="Dalsze kroki">
+                  <NextSteps claim={claim} />
                 </td>
               </tr>
             ))}

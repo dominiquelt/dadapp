@@ -6,7 +6,7 @@ documentation are in English.
 Built so far: accounts, sign-in and roles; claim list with filtering and sorting, creation, details
 and history; the managers' dashboard; the estimate and approval deadlines; the list of non-working
 days that managers edit; the vehicle inspection; the checklist of required documents; and the
-estimate values.
+estimate values; the estimate approval, the insurer's liability, parts orders and repair orders.
 
 ## Run it
 
@@ -47,6 +47,19 @@ Neither documents nor photos are uploaded; the app only records information abou
 - The inspection has a date, which may be a planned one, and a done mark.
 - The estimate values are typed in by hand and are all optional. They are sent to
   `PUT /api/claims/:id/estimate` as plain numbers, so a later PDF reader only needs to fill the form.
+
+## Approval, liability, parts and repair orders
+
+- Approval: not sent, awaiting, approved, rejected, needs correction. Only an approved estimate has
+  an approval date. The 7-day deadline keeps running until approval, also after a rejection.
+  Removing the estimate resets the status.
+- Liability is separate from approval: not requested, inquiry sent, awaiting, confirmed, denied,
+  with the date of the inquiry and of the insurer's answer. An answer needs no inquiry date.
+- Parts: not ordered, ordered, partially received, fully received, with the order date and notes.
+- A claim may have several repair orders: open, in progress, completed or cancelled. They are never
+  deleted.
+- "Parts to order" and "no repair order" on the dashboard count only approved estimates. The claim
+  list can also find every claim without parts ordered or without an order.
 
 ## Develop
 

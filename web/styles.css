@@ -249,8 +249,25 @@ legend {
 }
 
 .field input[aria-invalid],
-.field select[aria-invalid] {
+.field select[aria-invalid],
+.field textarea[aria-invalid] {
   border: 2px solid var(--danger);
+}
+
+.field textarea {
+  width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .field-hint,
@@ -638,7 +655,7 @@ tr.inactive {
 }
 
 /* Below this width the claim list shows one card per claim. */
-@media (max-width: 1200px) {
+@media (max-width: 1400px) {
   main.wide table,
   main.wide tbody {
     display: block;

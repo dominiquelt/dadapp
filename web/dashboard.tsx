@@ -3,6 +3,7 @@ import type { ClaimView } from '../server/claims.ts';
 import type { User } from '../server/users.ts';
 import { DeadlineStatus, useNow } from './deadline.tsx';
 import { LoadState, useLoad, useRefresh } from './form.tsx';
+import { ApprovalNote } from './process.tsx';
 import { countClaims, newSince, openDeadline, sortClaims, stageNames, stageOf, urgencyOf } from './overview.ts';
 
 function Tile({ label, value, to, tone }: { label: string; value: number; to: string; tone?: string }) {
@@ -38,7 +39,10 @@ function Attention({ claims }: { claims: ClaimView[] }) {
             </th>
             <td data-label="Numer szkody">{claim.claimNumber}</td>
             <td data-label="Doradca">{claim.assigneeName}</td>
-            <td data-label="Etap">{stageNames[stageOf(claim)]}</td>
+            <td data-label="Etap">
+              {stageNames[stageOf(claim)]}
+              <ApprovalNote claim={claim} />
+            </td>
             <td data-label="Termin">
               <DeadlineStatus deadline={openDeadline(claim)!} />
             </td>
@@ -147,6 +151,11 @@ export function DashboardPage() {
         <Tile label="Brakuje dokumentów" value={counts.documents} to="/szkody?dokumenty=braki" />
         <Tile label="Czeka na ocenę i kosztorys" value={counts.assessment} to="/szkody?etap=ocena" />
         <Tile label="Czeka na zatwierdzenie" value={counts.approval} to="/szkody?etap=zatwierdzenie" />
+        <Tile label="Odrzucone lub do poprawy" value={counts.refused} to="/szkody?zatwierdzenie=odrzucone-poprawa" />
+        <Tile label="Czeka na odpowiedzialność ubezpieczyciela" value={counts.liability} to="/szkody?odpowiedzialnosc=bez-odpowiedzi" />
+        <Tile label="Zatwierdzone, części niezamówione" value={counts.partsToOrder} to="/szkody?czesci=do-zamowienia" />
+        <Tile label="Czeka na części" value={counts.partsAwaited} to="/szkody?czesci=w-drodze" />
+        <Tile label="Zatwierdzone, bez zlecenia naprawy" value={counts.orderMissing} to="/szkody?zlecenie=do-wystawienia" />
         <Tile label="Nowe z ostatnich 7 dni" value={counts.recent} to={`/szkody?od=${newSince(now)}&sortuj=najnowsze`} />
         <Tile label="Wszystkie aktywne szkody" value={counts.total} to="/szkody" />
       </ul>

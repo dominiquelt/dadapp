@@ -24,7 +24,7 @@ test('recording the estimate and approval completes both deadlines', async () =>
   assert.equal(claim.assessmentDeadline.doneAt, null);
   assert.equal(claim.approvalDeadline, null);
 
-  const early = await anna.call('PUT', `${path}/approval`, { approvedOn: today() });
+  const early = await anna.call('PUT', `${path}/approval`, { status: 'approved', approvedOn: today() });
   assert.equal(early.data.error.code, 'estimate_missing');
 
   const made = await anna.call('PUT', `${path}/estimate`, { createdAt: local(Date.now()) });
@@ -32,13 +32,13 @@ test('recording the estimate and approval completes both deadlines', async () =>
   assert.ok(made.data.claim.assessmentDeadline.doneAt);
   assert.ok(made.data.claim.approvalDeadline.dueAt);
 
-  const approved = await anna.call('PUT', `${path}/approval`, { approvedOn: today() });
+  const approved = await anna.call('PUT', `${path}/approval`, { status: 'approved', approvedOn: today() });
   assert.equal(approved.data.claim.estimateApprovedOn, today());
   assert.ok(approved.data.claim.approvalDeadline.doneAt);
 
   const blocked = await anna.call('PUT', `${path}/estimate`, { createdAt: null });
   assert.equal(blocked.data.error.code, 'approval_recorded');
-  await anna.call('PUT', `${path}/approval`, { approvedOn: null });
+  await anna.call('PUT', `${path}/approval`, { status: 'awaiting' });
   const removed = await anna.call('PUT', `${path}/estimate`, { createdAt: null });
   assert.equal(removed.data.claim.estimateCreatedAt, null);
   assert.equal(removed.data.claim.approvalDeadline, null);
@@ -56,7 +56,7 @@ test('impossible dates are rejected', async () => {
 
   await anna.call('PUT', `${path}/estimate`, { createdAt: local(Date.now()) });
   const approval = async (approvedOn: string) =>
-    (await anna.call('PUT', `${path}/approval`, { approvedOn })).data.error.fields.approvedOn;
+    (await anna.call('PUT', `${path}/approval`, { status: 'approved', approvedOn })).data.error.fields.approvedOn;
   assert.equal(await approval('2020-01-01'), 'before_estimate');
   assert.equal(await approval('2999-01-01'), 'in_future');
   assert.equal(await approval('01.01.2027'), 'invalid_date');
@@ -66,7 +66,7 @@ test('another advisor cannot record events or read the history', async () => {
   const { piotr, path } = await office();
   const hidden = [
     await piotr.call('PUT', `${path}/estimate`, { createdAt: local(Date.now()) }),
-    await piotr.call('PUT', `${path}/approval`, { approvedOn: today() }),
+    await piotr.call('PUT', `${path}/approval`, { status: 'approved', approvedOn: today() }),
     await piotr.call('GET', `${path}/timeline`),
   ];
   assert.deepEqual(hidden.map(({ status }) => status), [404, 404, 404]);

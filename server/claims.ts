@@ -9,6 +9,7 @@ import {
   type AppEnv,
   calendarDate,
   localDateTime,
+  notes,
   readBody,
   readId,
   text,
@@ -25,6 +26,16 @@ import {
   summarise,
 } from './documents.ts';
 import { type EstimateField, estimateFields, type EstimateValues } from './estimate.ts';
+import { loadRepairOrders, repairOrderSchema, saveRepairOrder } from './repair-orders.ts';
+import {
+  type ApprovalStatus,
+  approvalStatuses,
+  liabilityStatuses,
+  type LiabilityStatus,
+  type PartsStatus,
+  partsStatuses,
+  type RepairOrder,
+} from './statuses.ts';
 import { findUser, type User } from './users.ts';
 import { fromWarsaw, toWarsaw } from './warsaw.ts';
 
@@ -41,6 +52,15 @@ export type Claim = {
   createdAt: string;
   estimateCreatedAt: string | null;
   estimateApprovedOn: string | null;
+  approvalStatus: ApprovalStatus;
+  approvalNotes: string;
+  liabilityStatus: LiabilityStatus;
+  liabilityInquiryOn: string | null;
+  /** When the insurer confirmed or denied liability. */
+  liabilityAnsweredOn: string | null;
+  partsStatus: PartsStatus;
+  partsOrderedOn: string | null;
+  partsNotes: string;
   inspectionDate: string | null;
   inspectionDone: boolean;
 } & EstimateValues;
@@ -50,6 +70,7 @@ export type ClaimView = Claim & {
   /** Null until there is an estimate to approve. */
   approvalDeadline: Deadline | null;
   documents: DocumentSummary;
+  repairOrders: RepairOrder[];
 };
 
 export type TimelineEntry = {
@@ -76,6 +97,13 @@ const selectClaims = `
     claims.assignee_id AS assigneeId, assignee.full_name AS assigneeName,
     claims.created_at AS createdAt, claims.estimate_created_at AS estimateCreatedAt,
     claims.estimate_approved_on AS estimateApprovedOn,
+    CASE WHEN claims.estimate_approved_on IS NULL THEN claims.approval_status ELSE 'approved' END
+      AS approvalStatus,
+    claims.approval_notes AS approvalNotes,
+    claims.liability_status AS liabilityStatus, claims.liability_inquiry_on AS liabilityInquiryOn,
+    claims.liability_answered_on AS liabilityAnsweredOn,
+    claims.parts_status AS partsStatus, claims.parts_ordered_on AS partsOrderedOn,
+    claims.parts_notes AS partsNotes,
     claims.inspection_date AS inspectionDate, claims.inspection_done AS inspectionDone,
     ${estimateFields.map((field) => `claims.${estimateColumns[field]} / 100.0 AS ${field}`).join(', ')}
   FROM claims
@@ -114,7 +142,21 @@ const estimateSchema = z.strictObject({
   partsCost: amount(maxMoney),
 });
 const inspectionSchema = z.strictObject({ date: calendarDate.nullable(), done: z.boolean() });
-const approvalSchema = z.strictObject({ approvedOn: calendarDate.nullable() });
+const approvalSchema = z.strictObject({
+  status: z.enum(approvalStatuses),
+  approvedOn: calendarDate.nullable().optional(),
+  notes,
+});
+const liabilitySchema = z.strictObject({
+  status: z.enum(liabilityStatuses),
+  inquiryOn: calendarDate.nullable(),
+  answeredOn: calendarDate.nullable(),
+});
+const partsSchema = z.strictObject({
+  status: z.enum(partsStatuses),
+  orderedOn: calendarDate.nullable(),
+  notes,
+});
 // Managers may choose the advisor straight away; until they do, the claim is their own.
 const managerCreateSchema = createSchema.extend(assigneeSchema.partial().shape);
 
@@ -232,6 +274,11 @@ function setEstimate(db: Db, actor: User, id: number, input: z.infer<typeof esti
         const value = estimateCreatedAt === null ? null : values[field];
         if (value !== undefined) next[field] = value === null ? null : Math.round(value * 100) / 100;
       }
+      // An estimate that no longer exists cannot be awaiting or refused approval. A recorded
+      // approval blocks the removal below.
+      if (estimateCreatedAt === null && before.approvalStatus !== 'approved') {
+        next.approvalStatus = 'not_submitted';
+      }
       const changes = diff<Claim>(before, next);
       if (Object.keys(changes).length === 0) return before;
       if (changes.estimateCreatedAt) {
@@ -248,6 +295,9 @@ function setEstimate(db: Db, actor: User, id: number, input: z.infer<typeof esti
       }
       const after = { ...before, ...next };
       const columns = estimateFields.map((field) => `${estimateColumns[field]} = ?`).join(', ');
+      if (changes.approvalStatus) {
+        db.prepare("UPDATE claims SET approval_status = 'not_submitted' WHERE id = ?").run(id);
+      }
       db.prepare(`UPDATE claims SET estimate_created_at = ?, ${columns} WHERE id = ?`).run(
         after.estimateCreatedAt,
         ...estimateFields.map((field) => {
@@ -282,27 +332,103 @@ function setInspection(db: Db, actor: User, id: number, date: string | null, don
     .immediate();
 }
 
-/** Records, corrects or (with null) removes the insurer's approval of the estimate. */
-function setApproval(db: Db, actor: User, id: number, approvedOn: string | null): Claim {
+/**
+ * Records where the insurer's approval of the estimate stands. Only an approved estimate has an
+ * approval date. The 7-day deadline keeps running in every other state.
+ */
+function setApproval(db: Db, actor: User, id: number, input: z.infer<typeof approvalSchema>): Claim {
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
-      if (approvedOn === before.estimateApprovedOn) return before;
-      if (approvedOn) {
-        if (!before.estimateCreatedAt) throw new ApiError(409, 'estimate_missing');
-        if (approvedOn < toWarsaw(before.estimateCreatedAt).date) {
+      const approvedOn = input.status === 'approved' ? (input.approvedOn ?? null) : null;
+      const changes = diff<Claim>(before, {
+        approvalStatus: input.status,
+        estimateApprovedOn: approvedOn,
+        approvalNotes: input.notes,
+      });
+      if (Object.keys(changes).length === 0) return before;
+      if (input.status !== 'not_submitted' && !before.estimateCreatedAt) {
+        throw new ApiError(409, 'estimate_missing');
+      }
+      if (input.status === 'approved') {
+        if (!approvedOn) throw invalidField('approvedOn', 'required');
+        if (approvedOn < toWarsaw(before.estimateCreatedAt!).date) {
           throw invalidField('approvedOn', 'before_estimate');
         }
         if (approvedOn > toWarsaw(Date.now()).date) throw invalidField('approvedOn', 'in_future');
       }
-      db.prepare('UPDATE claims SET estimate_approved_on = ? WHERE id = ?').run(approvedOn, id);
-      recordAudit(db, {
-        actorId: actor.id,
-        entityType: 'claim',
-        entityId: id,
-        action: 'approval',
-        changes: diff<Claim>(before, { estimateApprovedOn: approvedOn }),
+      db.prepare(
+        'UPDATE claims SET approval_status = ?, estimate_approved_on = ?, approval_notes = ? WHERE id = ?',
+      ).run(
+        input.status === 'approved' ? 'not_submitted' : input.status,
+        approvedOn,
+        input.notes ?? before.approvalNotes,
+        id,
+      );
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'approval', changes });
+      return findAccessibleClaim(db, actor, id);
+    })
+    .immediate();
+}
+
+/**
+ * Records the liability inquiry and the insurer's answer. A date that does not belong to the state
+ * is cleared; an answer may be recorded without an inquiry.
+ */
+function setLiability(db: Db, actor: User, id: number, input: z.infer<typeof liabilitySchema>): Claim {
+  const { status } = input;
+  const answered = status === 'confirmed' || status === 'denied';
+  const inquiryOn = status === 'not_requested' ? null : input.inquiryOn;
+  const answeredOn = answered ? input.answeredOn : null;
+  return db
+    .transaction(() => {
+      const before = findAccessibleClaim(db, actor, id);
+      const changes = diff<Claim>(before, {
+        liabilityStatus: status,
+        liabilityInquiryOn: inquiryOn,
+        liabilityAnsweredOn: answeredOn,
       });
+      if (Object.keys(changes).length === 0) return before;
+      const today = toWarsaw(Date.now()).date;
+      if (answered && !answeredOn) throw invalidField('answeredOn', 'required');
+      if (!answered && status !== 'not_requested' && !inquiryOn) throw invalidField('inquiryOn', 'required');
+      if (inquiryOn && inquiryOn > today) throw invalidField('inquiryOn', 'in_future');
+      if (answeredOn && answeredOn > today) throw invalidField('answeredOn', 'in_future');
+      if (inquiryOn && answeredOn && answeredOn < inquiryOn) {
+        throw invalidField('answeredOn', 'before_inquiry');
+      }
+      db.prepare(
+        `UPDATE claims SET liability_status = ?, liability_inquiry_on = ?, liability_answered_on = ?
+         WHERE id = ?`,
+      ).run(status, inquiryOn, answeredOn, id);
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'liability', changes });
+      return findAccessibleClaim(db, actor, id);
+    })
+    .immediate();
+}
+
+/** Records the state of the replacement parts order. */
+function setParts(db: Db, actor: User, id: number, input: z.infer<typeof partsSchema>): Claim {
+  const { status } = input;
+  const orderedOn = status === 'not_ordered' ? null : input.orderedOn;
+  return db
+    .transaction(() => {
+      const before = findAccessibleClaim(db, actor, id);
+      const changes = diff<Claim>(before, {
+        partsStatus: status,
+        partsOrderedOn: orderedOn,
+        partsNotes: input.notes,
+      });
+      if (Object.keys(changes).length === 0) return before;
+      if (status !== 'not_ordered' && !orderedOn) throw invalidField('orderedOn', 'required');
+      if (orderedOn && orderedOn > toWarsaw(Date.now()).date) throw invalidField('orderedOn', 'in_future');
+      db.prepare('UPDATE claims SET parts_status = ?, parts_ordered_on = ?, parts_notes = ? WHERE id = ?').run(
+        status,
+        orderedOn,
+        input.notes ?? before.partsNotes,
+        id,
+      );
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'parts', changes });
       return findAccessibleClaim(db, actor, id);
     })
     .immediate();
@@ -341,8 +467,10 @@ function present(db: Db, user: User, claims: Claim[]): ClaimView[] {
     holidaysMissing: user.role === 'manager' && deadline.holidaysMissing,
   });
   const checklists = loadChecklists(db, claims.map((claim) => claim.id));
+  const orders = loadRepairOrders(db, claims.map((claim) => claim.id));
   return claims.map((claim) => ({
     ...claim,
+    repairOrders: orders.get(claim.id)!,
     documents: summarise(checklists.get(claim.id)!),
     assessmentDeadline: forUser(
       assessmentDeadline(calendar, claim.createdAt, claim.estimateCreatedAt),
@@ -413,6 +541,26 @@ export const claimRoutes = new Hono<AppEnv>()
     return respond(c, setEstimate(c.var.db, c.var.user, readId(c), input));
   })
   .put('/:id/approval', async (c) => {
-    const { approvedOn } = await readBody(c, approvalSchema);
-    return respond(c, setApproval(c.var.db, c.var.user, readId(c), approvedOn));
+    const input = await readBody(c, approvalSchema);
+    return respond(c, setApproval(c.var.db, c.var.user, readId(c), input));
+  })
+  .put('/:id/liability', async (c) => {
+    const input = await readBody(c, liabilitySchema);
+    return respond(c, setLiability(c.var.db, c.var.user, readId(c), input));
+  })
+  .put('/:id/parts', async (c) => {
+    const input = await readBody(c, partsSchema);
+    return respond(c, setParts(c.var.db, c.var.user, readId(c), input));
+  })
+  .post('/:id/repair-orders', async (c) => {
+    const input = await readBody(c, repairOrderSchema);
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    saveRepairOrder(c.var.db, c.var.user.id, claim.id, input);
+    return respond(c, claim, 201);
+  })
+  .put('/:id/repair-orders/:orderId', async (c) => {
+    const input = await readBody(c, repairOrderSchema);
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    saveRepairOrder(c.var.db, c.var.user.id, claim.id, input, readId(c, 'orderId'));
+    return respond(c, claim);
   });
