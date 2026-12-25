@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { diff, recordAudit } from './audit.ts';
+import { assertUnchanged, diff, recordAudit } from './audit.ts';
 import type { Db } from './db.ts';
 import { ApiError, calendarDate, notes } from './http.ts';
 import { type RepairOrder, repairOrderStatuses } from './statuses.ts';
@@ -36,8 +36,10 @@ export function saveRepairOrder(
   claimId: number,
   input: Input,
   orderId?: number,
+  version: number | null = null,
 ) {
   db.transaction(() => {
+    if (orderId !== undefined) assertUnchanged(db, claimId, version, ['repair_order'], orderId);
     const before =
       orderId === undefined
         ? undefined

@@ -9,7 +9,7 @@
 - `server/app.ts` requires a session for everything under `/api` except login. Add new routes after
   `requireOwnPassword`.
 - Anything belonging to a claim must be loaded through `findAccessibleClaim` in `server/claims.ts`.
-  Test each new route as another advisor.
+  Add each new route to the list in `test/security.test.ts`, which tries it as another advisor.
 - Managers create, see and edit all claims, and assign advisors. Advisors create claims on their own,
   with no manager involved, and see and edit claims they created or are assigned to. Claims they
   cannot see return 404.
@@ -25,4 +25,6 @@
   entries must show a warning to managers, not silently ignore holidays.
 - Every change to a user or claim calls `recordAudit` in the same transaction. The audit log is
   append-only and must never contain passwords.
+- A form that overwrites part of a claim sends the `version` it was opened with, and the server calls
+  `assertUnchanged` in the same transaction, so that it cannot undo someone else's change.
 - `claim_number` is the insurer's number and may repeat; `id` identifies the claim.

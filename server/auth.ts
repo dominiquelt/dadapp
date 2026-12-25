@@ -7,7 +7,13 @@ import { recordAudit } from './audit.ts';
 import type { Db } from './db.ts';
 import { ApiError, type AppEnv, readBody } from './http.ts';
 import { createLoginThrottle } from './login-throttle.ts';
-import { hashPassword, newPasswordSchema, temporaryPassword, verifyPassword } from './passwords.ts';
+import {
+  hashPassword,
+  newPasswordSchema,
+  passwordsBusy,
+  temporaryPassword,
+  verifyPassword,
+} from './passwords.ts';
 import { findUser, findUserBySession, type Role } from './users.ts';
 
 const sessionHours = 12;
@@ -87,10 +93,14 @@ export function createAuthRoutes() {
   const publicRoutes = new Hono<AppEnv>().post('/login', async (c) => {
     const { db } = c.var;
     const { email, password } = await readBody(c, loginSchema);
+    // Awaited first, so that nothing can slip in between the check for free capacity and its use.
+    const decoy = await decoyHash;
+    // Before the attempt is counted, so that a flood does not also lock people out.
+    if (passwordsBusy()) throw new ApiError(503, 'busy');
     if (!throttle.attempt(email)) throw new ApiError(429, 'too_many_attempts');
 
     const found = findCredentials(db, email);
-    const matches = await verifyPassword(password, found?.passwordHash ?? (await decoyHash));
+    const matches = await verifyPassword(password, found?.passwordHash ?? decoy);
     // Re-read: the account may have been deactivated or reset while the hash was computed.
     const current = findCredentials(db, email);
     if (!found || !matches || !current?.isActive || current.passwordHash !== found.passwordHash) {

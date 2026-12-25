@@ -16,14 +16,20 @@ export function setSignedOutHandler(handler: () => void) {
   onSignedOut = handler;
 }
 
-/** Calls the API and returns its JSON, or throws a RequestError whose code maps to a message. */
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * Calls the API and returns its JSON, or throws a RequestError whose code maps to a message. Forms
+ * that overwrite part of a claim pass its `version`, so that the server can refuse outdated ones.
+ */
+export async function api<T>(method: string, path: string, body?: unknown, version?: number): Promise<T> {
   let response: Response;
   let data;
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      headers: {
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(version !== undefined && { 'X-Claim-Version': String(version) }),
+      },
       body: body === undefined ? null : JSON.stringify(body),
     });
     data = await response.json();

@@ -9,6 +9,7 @@ const deadline = (dueAt: string, doneAt: string | null = null) => ({ dueAt, done
 function claim(id: number, patch: Partial<ClaimView> = {}): ClaimView {
   return {
     id,
+    version: 1,
     claimNumber: `PZU/${id}`,
     registrationNumber: `WX${id}`,
     make: 'Fiat',

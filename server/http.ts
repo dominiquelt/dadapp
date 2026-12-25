@@ -57,6 +57,14 @@ export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> 
   throw new ApiError(400, 'validation_failed', fields);
 }
 
+/** The version of the claim that a form was opened with, or null if the client did not send one. */
+export function readVersion(c: Context): number | null {
+  const raw = c.req.header('X-Claim-Version');
+  if (raw === undefined) return null;
+  if (!/^\d{1,15}$/.test(raw)) throw new ApiError(400, 'validation_failed', { version: 'invalid' });
+  return Number(raw);
+}
+
 export function readId(c: Context, name = 'id'): number {
   const raw = c.req.param(name) ?? '';
   if (!/^[1-9]\d{0,14}$/.test(raw)) throw new ApiError(404, 'not_found');

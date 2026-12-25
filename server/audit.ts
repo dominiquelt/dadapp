@@ -1,4 +1,5 @@
 import type { Db } from './db.ts';
+import { ApiError } from './http.ts';
 
 type Changes = Record<string, { from: unknown; to: unknown }>;
 
@@ -24,6 +25,30 @@ export function recordAudit(
     entry.action,
     JSON.stringify(entry.changes ?? {}),
   );
+}
+
+/**
+ * Refuses to save a form that was opened before someone else changed the same part of the claim, as
+ * it would silently undo their change. `version` is the claim's version the form was opened with;
+ * null skips the check. Call inside the same transaction as the change.
+ */
+export function assertUnchanged(
+  db: Db,
+  claimId: number,
+  version: number | null,
+  actions: string[],
+  repairOrderId: number | null = null,
+) {
+  if (version === null) return;
+  const newer = db
+    .prepare(
+      `SELECT 1 FROM audit_log
+       WHERE entity_type = 'claim' AND entity_id = :claimId AND id > :version
+         AND action IN (SELECT value FROM json_each(:actions))
+         AND (:repairOrderId IS NULL OR json_extract(changes, '$.repairOrder.to') = :repairOrderId)`,
+    )
+    .get({ claimId, version, actions: JSON.stringify(actions), repairOrderId });
+  if (newer) throw new ApiError(409, 'claim_changed');
 }
 
 /** Lists the fields of `patch` whose value differs from `before`. */
