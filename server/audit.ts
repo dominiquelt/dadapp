@@ -7,7 +7,7 @@ export function recordAudit(
   db: Db,
   entry: {
     actorId: number | null;
-    entityType: 'user' | 'claim' | 'holiday';
+    entityType: 'user' | 'claim' | 'holiday' | 'document_type';
     entityId: number;
     action: string;
     changes?: Changes;

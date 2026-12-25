@@ -4,7 +4,9 @@ import type { ClaimView } from '../server/claims.ts';
 import type { User } from '../server/users.ts';
 import { api } from './api.ts';
 import { DeadlineStatus, formatDateTime, useNow } from './deadline.tsx';
+import { DocumentCount } from './documents.tsx';
 import { ErrorNote, Field, LoadState, Select, SubmitButton, useLoad, useRefresh, useSubmit } from './form.tsx';
+import { InspectionStatus } from './inspection.tsx';
 import {
   filterClaims,
   filterKeys,
@@ -65,6 +67,15 @@ function ClaimFilters({
         ['blisko', 'Termin blisko'],
         ['w', 'W terminie'],
       ])}
+      {select('ogledziny', 'Oględziny', [
+        ['czeka', 'Czeka na oględziny'],
+        ['wykonane', 'Wykonane'],
+      ])}
+      {select('dokumenty', 'Dokumenty', [
+        ['braki', 'Brakuje dokumentów'],
+        ['komplet', 'Komplet'],
+        ['niewybrane', 'Nie wybrano'],
+      ])}
       {field('od', 'Utworzono od', 'date')}
       {field('do', 'Utworzono do', 'date')}
       <Select label="Sortowanie" value={sort} onValue={(value) => onParam('sortuj', value)}>
@@ -104,7 +115,7 @@ export function ClaimsPage({ me }: { me: User }) {
   };
 
   return (
-    <main>
+    <main className="wide">
       <div className="page-header">
         <h1>{scope === 'all' ? 'Wszystkie szkody' : 'Moje szkody'}</h1>
         <Link className="button primary" to="/szkody/nowa">Nowa szkoda</Link>
@@ -156,6 +167,7 @@ export function ClaimsPage({ me }: { me: User }) {
               <th scope="col">Doradca</th>
               <th scope="col">Utworzono</th>
               <th scope="col">Etap</th>
+              <th scope="col">Oględziny i dokumenty</th>
               <th scope="col">Ocena i kosztorys (48 godz.)</th>
               <th scope="col">Zatwierdzenie (7 dni)</th>
             </tr>
@@ -169,8 +181,12 @@ export function ClaimsPage({ me }: { me: User }) {
                 </th>
                 <td data-label="Numer szkody">{claim.claimNumber}</td>
                 <td data-label="Doradca">{claim.assigneeName}</td>
-                <td data-label="Utworzono">{formatDateTime(claim.createdAt)}</td>
+                <td data-label="Utworzono" className="nowrap">{formatDateTime(claim.createdAt)}</td>
                 <td data-label="Etap">{stageNames[stageOf(claim)]}</td>
+                <td data-label="Oględziny i dokumenty">
+                  <InspectionStatus claim={claim} />
+                  <DocumentCount summary={claim.documents} />
+                </td>
                 <td data-label="Ocena i kosztorys">
                   <DeadlineStatus deadline={claim.assessmentDeadline} />
                 </td>

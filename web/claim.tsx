@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { ClaimView, TimelineEntry } from '../server/claims.ts';
+import { type EstimateField, estimateFields } from '../server/estimate.ts';
 import type { User } from '../server/users.ts';
 import { toWarsaw } from '../server/warsaw.ts';
 import { api } from './api.ts';
 import { AdvisorSelect, ClaimInputs } from './claims.tsx';
 import { DeadlineStatus, formatDate, formatDateTime } from './deadline.tsx';
+import { describeDocument, DocumentsPanel } from './documents.tsx';
+import { estimateLabels, formatEstimate, inputAmount, readAmount } from './estimate.ts';
 import { Dialog, ErrorNote, Field, LoadState, SubmitButton, useLoad, useSubmit } from './form.tsx';
+import { InspectionForm, InspectionStatus } from './inspection.tsx';
 
 type Saved = (claim: ClaimView) => void;
 type FormProps = { claim: ClaimView; onSaved: Saved; onClose: () => void };
@@ -65,17 +69,64 @@ function inputDateTime(instant: string | number) {
   return `${date}T${time.slice(0, 5)}`;
 }
 
-/** Records or corrects the date of the estimate or of its approval; can also remove it. */
-function EventForm({ claim, onSaved, onClose, event }: FormProps & { event: 'estimate' | 'approval' }) {
-  const estimate = event === 'estimate';
-  const recorded = estimate ? claim.estimateCreatedAt : claim.estimateApprovedOn;
-  const [value, setValue] = useState(() => {
-    if (!estimate) return claim.estimateApprovedOn ?? toWarsaw(Date.now()).date;
-    return inputDateTime(claim.estimateCreatedAt ?? Date.now());
-  });
-  const save = async (next: string | null) => {
-    const body = estimate ? { createdAt: next } : { approvedOn: next };
-    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/${event}`, body)).claim);
+/** Records or corrects the estimate: when it was made and the values written in it. */
+function EstimateForm({ claim, onSaved, onClose }: FormProps) {
+  const [createdAt, setCreatedAt] = useState(() => inputDateTime(claim.estimateCreatedAt ?? Date.now()));
+  const [values, setValues] = useState(
+    () =>
+      Object.fromEntries(estimateFields.map((field) => [field, inputAmount(claim[field])])) as Record<
+        EstimateField,
+        string
+      >,
+  );
+  const save = async (body: object) => {
+    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/estimate`, body)).claim);
+  };
+  const saving = useSubmit(() =>
+    save({
+      createdAt,
+      ...Object.fromEntries(estimateFields.map((field) => [field, readAmount(values[field])])),
+    }),
+  );
+  const removing = useSubmit(() => save({ createdAt: null }));
+
+  return (
+    <form onSubmit={saving.submit} noValidate>
+      <ErrorNote error={saving.error ?? removing.error} />
+      <Field
+        label="Data i godzina sporządzenia"
+        type="datetime-local"
+        hint="Czas polski. Od tego dnia liczy się 7 dni na zatwierdzenie."
+        value={createdAt}
+        onValue={setCreatedAt}
+        error={saving.fields.createdAt}
+      />
+      {estimateFields.map((field) => (
+        <Field
+          key={field}
+          label={estimateLabels[field]}
+          inputMode="decimal"
+          autoComplete="off"
+          value={values[field]}
+          onValue={(value) => setValues({ ...values, [field]: value })}
+          error={saving.fields[field]}
+        />
+      ))}
+      <Buttons pending={saving.pending} label="Zapisz" onClose={onClose} />
+      {claim.estimateCreatedAt && (
+        <button type="button" className="link" disabled={removing.pending} onClick={() => void removing.submit()}>
+          Usuń kosztorys i jego dane (zapisany przez pomyłkę)
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** Records or corrects the date of the insurer's approval; can also remove it. */
+function ApprovalForm({ claim, onSaved, onClose }: FormProps) {
+  const [value, setValue] = useState(() => claim.estimateApprovedOn ?? toWarsaw(Date.now()).date);
+  const save = async (approvedOn: string | null) => {
+    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/approval`, { approvedOn })).claim);
   };
   const saving = useSubmit(() => save(value));
   const removing = useSubmit(() => save(null));
@@ -84,17 +135,16 @@ function EventForm({ claim, onSaved, onClose, event }: FormProps & { event: 'est
     <form onSubmit={saving.submit} noValidate>
       <ErrorNote error={saving.error ?? removing.error} />
       <Field
-        label={estimate ? 'Data i godzina sporządzenia' : 'Data zatwierdzenia'}
-        type={estimate ? 'datetime-local' : 'date'}
-        hint={estimate ? 'Czas polski. Od tego dnia liczy się 7 dni na zatwierdzenie.' : undefined}
+        label="Data zatwierdzenia"
+        type="date"
         value={value}
         onValue={setValue}
-        error={estimate ? saving.fields.createdAt : saving.fields.approvedOn}
+        error={saving.fields.approvedOn}
       />
       <Buttons pending={saving.pending} label="Zapisz" onClose={onClose} />
-      {recorded && (
+      {claim.estimateApprovedOn && (
         <button type="button" className="link" disabled={removing.pending} onClick={() => void removing.submit()}>
-          {estimate ? 'Usuń kosztorys (zapisany przez pomyłkę)' : 'Usuń zatwierdzenie (zapisane przez pomyłkę)'}
+          Usuń zatwierdzenie (zapisane przez pomyłkę)
         </button>
       )}
     </form>
@@ -108,23 +158,47 @@ const fieldNames: Record<string, string> = {
   model: 'Model',
 };
 
+const dayOrNone = (date: unknown) => (date ? formatDate(String(date)) : 'brak');
+
 function describe({ action, changes }: TimelineEntry): string[] {
   const { assigneeId, estimateCreatedAt, estimateApprovedOn } = changes;
+  const { inspectionDate, inspectionDone, document, documentStatus } = changes;
   if (action === 'created') return ['Utworzono szkodę'];
   if (action === 'assigned' && assigneeId) {
     return [`Zmieniono doradcę: ${assigneeId.from} → ${assigneeId.to}`];
   }
-  if (action === 'estimate' && estimateCreatedAt) {
+  if (action === 'estimate') {
+    const values = estimateFields.flatMap((field) => {
+      const change = changes[field];
+      if (!change) return [];
+      const { from, to } = change as { from: number | null; to: number | null };
+      return [`${estimateLabels[field]}: ${formatEstimate(field, from)} → ${formatEstimate(field, to)}`];
+    });
+    if (!estimateCreatedAt) return ['Poprawiono dane kosztorysu', ...values];
     const { from, to } = estimateCreatedAt;
-    if (!to) return ['Usunięto kosztorys'];
+    if (!to) return ['Usunięto kosztorys', ...values];
     const verb = from ? 'Poprawiono datę kosztorysu' : 'Sporządzono ocenę i kosztorys';
-    return [`${verb}: ${formatDateTime(to)}`];
+    return [`${verb}: ${formatDateTime(String(to))}`, ...values];
+  }
+  if (action === 'inspection') {
+    const lines = [];
+    if (inspectionDone) {
+      lines.push(inspectionDone.to ? 'Oględziny wykonane' : 'Cofnięto wykonanie oględzin');
+    }
+    if (inspectionDate) {
+      const { from, to } = inspectionDate;
+      lines.push(`Data oględzin: ${dayOrNone(from)} → ${dayOrNone(to)}`);
+    }
+    return lines;
+  }
+  if (action === 'document' && document && documentStatus) {
+    return [describeDocument(String(document.to), documentStatus.from, documentStatus.to)];
   }
   if (action === 'approval' && estimateApprovedOn) {
     const { from, to } = estimateApprovedOn;
     if (!to) return ['Usunięto zatwierdzenie kosztorysu'];
     const verb = from ? 'Poprawiono datę zatwierdzenia' : 'Kosztorys zatwierdzony';
-    return [`${verb}: ${formatDate(to)}`];
+    return [`${verb}: ${formatDate(String(to))}`];
   }
   return Object.entries(changes).map(
     ([field, { from, to }]) => `${fieldNames[field] ?? field}: ${from} → ${to}`,
@@ -154,11 +228,12 @@ function Timeline({ claimId }: { claimId: number }) {
   );
 }
 
-type Editing = 'details' | 'assignee' | 'estimate' | 'approval';
+type Editing = 'details' | 'assignee' | 'inspection' | 'estimate' | 'approval';
 
 const titles: Record<Editing, string> = {
   details: 'Dane szkody',
   assignee: 'Przydziel doradcę',
+  inspection: 'Oględziny pojazdu',
   estimate: 'Ocena i kosztorys',
   approval: 'Zatwierdzenie kosztorysu',
 };
@@ -205,6 +280,11 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
 
       <div className="panels">
         <section className="panel">
+          <h2>Oględziny pojazdu</h2>
+          <InspectionStatus claim={claim} />
+          <button type="button" onClick={() => setEditing('inspection')}>Zapisz oględziny</button>
+        </section>
+        <section className="panel">
           <h2>Ocena techniczna i kosztorys</h2>
           <DeadlineStatus deadline={claim.assessmentDeadline} />
           <p>
@@ -212,8 +292,18 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
               ? `Sporządzono ${formatDateTime(claim.estimateCreatedAt)}`
               : 'Jeszcze nie sporządzono.'}
           </p>
+          {claim.estimateCreatedAt && (
+            <dl className="values">
+              {estimateFields.map((field) => (
+                <div key={field}>
+                  <dt>{estimateLabels[field]}</dt>
+                  <dd>{formatEstimate(field, claim[field])}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           <button type="button" onClick={() => setEditing('estimate')}>
-            {claim.estimateCreatedAt ? 'Popraw datę' : 'Zapisz sporządzenie'}
+            {claim.estimateCreatedAt ? 'Popraw kosztorys' : 'Zapisz sporządzenie'}
           </button>
         </section>
         <section className="panel">
@@ -236,13 +326,23 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
         </section>
       </div>
 
+      <DocumentsPanel
+        claimId={claim.id}
+        onSaved={() => {
+          setVersion((current) => current + 1);
+          onSaved();
+        }}
+      />
+
       <Timeline key={version} claimId={claim.id} />
 
       {editing && (
         <Dialog title={titles[editing]} onClose={close}>
           {editing === 'details' && <EditForm {...form} />}
           {editing === 'assignee' && <AssignForm {...form} />}
-          {(editing === 'estimate' || editing === 'approval') && <EventForm {...form} event={editing} />}
+          {editing === 'inspection' && <InspectionForm {...form} />}
+          {editing === 'estimate' && <EstimateForm {...form} />}
+          {editing === 'approval' && <ApprovalForm {...form} />}
         </Dialog>
       )}
     </main>

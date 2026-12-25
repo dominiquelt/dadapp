@@ -13,6 +13,18 @@ import {
   readId,
   text,
 } from './http.ts';
+import {
+  addClaimDocument,
+  addDocumentSchema,
+  type DocumentSummary,
+  listTypes,
+  loadChecklists,
+  receivedSchema,
+  removeClaimDocument,
+  setDocumentReceived,
+  summarise,
+} from './documents.ts';
+import { type EstimateField, estimateFields, type EstimateValues } from './estimate.ts';
 import { findUser, type User } from './users.ts';
 import { fromWarsaw, toWarsaw } from './warsaw.ts';
 
@@ -29,12 +41,15 @@ export type Claim = {
   createdAt: string;
   estimateCreatedAt: string | null;
   estimateApprovedOn: string | null;
-};
+  inspectionDate: string | null;
+  inspectionDone: boolean;
+} & EstimateValues;
 
 export type ClaimView = Claim & {
   assessmentDeadline: Deadline;
   /** Null until there is an estimate to approve. */
   approvalDeadline: Deadline | null;
+  documents: DocumentSummary;
 };
 
 export type TimelineEntry = {
@@ -43,7 +58,15 @@ export type TimelineEntry = {
   /** Null for changes made from the command line on the server. */
   actorName: string | null;
   action: string;
-  changes: Record<string, { from: string | null; to: string | null }>;
+  changes: Record<string, { from: string | number | boolean | null; to: string | number | boolean | null }>;
+};
+
+const estimateColumns: Record<EstimateField, string> = {
+  totalNet: 'estimate_total_net',
+  bodyworkHours: 'estimate_bodywork_hours',
+  paintingHours: 'estimate_painting_hours',
+  paintingMaterialsCost: 'estimate_painting_materials',
+  partsCost: 'estimate_parts_cost',
 };
 
 const selectClaims = `
@@ -52,10 +75,15 @@ const selectClaims = `
     claims.author_id AS authorId, author.full_name AS authorName,
     claims.assignee_id AS assigneeId, assignee.full_name AS assigneeName,
     claims.created_at AS createdAt, claims.estimate_created_at AS estimateCreatedAt,
-    claims.estimate_approved_on AS estimateApprovedOn
+    claims.estimate_approved_on AS estimateApprovedOn,
+    claims.inspection_date AS inspectionDate, claims.inspection_done AS inspectionDone,
+    ${estimateFields.map((field) => `claims.${estimateColumns[field]} / 100.0 AS ${field}`).join(', ')}
   FROM claims
   JOIN users AS author ON author.id = claims.author_id
   JOIN users AS assignee ON assignee.id = claims.assignee_id`;
+
+type ClaimRow = Omit<Claim, 'inspectionDone'> & { inspectionDone: number };
+const toClaim = (row: ClaimRow): Claim => ({ ...row, inspectionDone: row.inspectionDone === 1 });
 
 const createSchema = z.strictObject({
   claimNumber: text(100),
@@ -66,7 +94,26 @@ const createSchema = z.strictObject({
 });
 const updateSchema = createSchema.partial();
 const assigneeSchema = z.strictObject({ assigneeId: z.int().positive() });
-const estimateSchema = z.strictObject({ createdAt: localDateTime.nullable() });
+/** An optional number with at most two decimals. Omitted keeps the stored value; null clears it. */
+const amount = (max: number) =>
+  z
+    .number({ error: 'invalid_number' })
+    .min(0, 'invalid_number')
+    .max(max, 'number_too_big')
+    .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, 'invalid_number')
+    .nullable()
+    .optional();
+const maxMoney = 100_000_000;
+const maxHours = 10_000;
+const estimateSchema = z.strictObject({
+  createdAt: localDateTime.nullable(),
+  totalNet: amount(maxMoney),
+  bodyworkHours: amount(maxHours),
+  paintingHours: amount(maxHours),
+  paintingMaterialsCost: amount(maxMoney),
+  partsCost: amount(maxMoney),
+});
+const inspectionSchema = z.strictObject({ date: calendarDate.nullable(), done: z.boolean() });
 const approvalSchema = z.strictObject({ approvedOn: calendarDate.nullable() });
 // Managers may choose the advisor straight away; until they do, the claim is their own.
 const managerCreateSchema = createSchema.extend(assigneeSchema.partial().shape);
@@ -77,7 +124,8 @@ const managerCreateSchema = createSchema.extend(assigneeSchema.partial().shape);
  * through this function. Hidden claims look the same as missing ones.
  */
 export function findAccessibleClaim(db: Db, user: User, id: number): Claim {
-  const claim = db.prepare(`${selectClaims} WHERE claims.id = ?`).get(id) as Claim | undefined;
+  const row = db.prepare(`${selectClaims} WHERE claims.id = ?`).get(id) as ClaimRow | undefined;
+  const claim = row && toClaim(row);
   const visible = user.role === 'manager' || claim?.authorId === user.id || claim?.assigneeId === user.id;
   if (!claim || !visible) throw new ApiError(404, 'not_found');
   return claim;
@@ -91,16 +139,11 @@ function assertActiveAdvisor(db: Db, id: number) {
 }
 
 function listClaims(db: Db, user: User, scope: 'mine' | 'all'): Claim[] {
-  if (scope === 'all') {
-    if (user.role !== 'manager') throw new ApiError(403, 'forbidden');
-    return db.prepare(`${selectClaims} ORDER BY claims.created_at DESC, claims.id DESC`).all() as Claim[];
-  }
-  return db
-    .prepare(
-      `${selectClaims} WHERE claims.author_id = :id OR claims.assignee_id = :id
-       ORDER BY claims.created_at DESC, claims.id DESC`,
-    )
-    .all({ id: user.id }) as Claim[];
+  if (scope === 'all' && user.role !== 'manager') throw new ApiError(403, 'forbidden');
+  const where = scope === 'all' ? '' : 'WHERE claims.author_id = :id OR claims.assignee_id = :id';
+  const statement = db.prepare(`${selectClaims} ${where} ORDER BY claims.created_at DESC, claims.id DESC`);
+  const rows = scope === 'all' ? statement.all() : statement.all({ id: user.id });
+  return (rows as ClaimRow[]).map(toClaim);
 }
 
 function createClaim(db: Db, author: User, input: z.infer<typeof managerCreateSchema>): Claim {
@@ -166,38 +209,74 @@ const invalidField = (field: string, code: string) =>
 const minute = (instant: string) => instant.slice(0, 16);
 
 /**
- * Records, corrects or (with null) removes the estimate. `local` is Warsaw time. The estimate cannot
- * be older than the claim or lie in the future.
+ * Records, corrects or (with a null date) removes the estimate and its values. `createdAt` is Warsaw
+ * time. The estimate cannot be older than the claim or lie in the future.
  */
-function setEstimate(db: Db, actor: User, id: number, local: string | null): Claim {
+function setEstimate(db: Db, actor: User, id: number, input: z.infer<typeof estimateSchema>): Claim {
+  const { createdAt: local, ...values } = input;
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
       const [date, time] = local?.split('T') ?? [];
-      const estimateCreatedAt = date && time ? fromWarsaw(date, `${time}:00`) : null;
-      const unchanged =
-        estimateCreatedAt && before.estimateCreatedAt
-          ? minute(estimateCreatedAt) === minute(before.estimateCreatedAt)
-          : estimateCreatedAt === before.estimateCreatedAt;
-      if (unchanged) return before;
-      if (estimateCreatedAt) {
-        const fail = (code: string) => invalidField('createdAt', code);
-        if (minute(estimateCreatedAt) < minute(before.createdAt)) throw fail('before_claim');
-        if (Date.parse(estimateCreatedAt) > Date.now()) throw fail('in_future');
-        if (before.estimateApprovedOn && toWarsaw(estimateCreatedAt).date > before.estimateApprovedOn) {
-          throw fail('after_approval');
-        }
-      } else if (before.estimateApprovedOn) {
-        throw new ApiError(409, 'approval_recorded');
+      let estimateCreatedAt = date && time ? fromWarsaw(date, `${time}:00`) : null;
+      if (
+        estimateCreatedAt &&
+        before.estimateCreatedAt &&
+        minute(estimateCreatedAt) === minute(before.estimateCreatedAt)
+      ) {
+        estimateCreatedAt = before.estimateCreatedAt;
       }
-      db.prepare('UPDATE claims SET estimate_created_at = ? WHERE id = ?').run(estimateCreatedAt, id);
-      recordAudit(db, {
-        actorId: actor.id,
-        entityType: 'claim',
-        entityId: id,
-        action: 'estimate',
-        changes: diff<Claim>(before, { estimateCreatedAt }),
-      });
+      // Removing the estimate removes its values with it.
+      const next: Partial<Claim> = { estimateCreatedAt };
+      for (const field of estimateFields) {
+        const value = estimateCreatedAt === null ? null : values[field];
+        if (value !== undefined) next[field] = value === null ? null : Math.round(value * 100) / 100;
+      }
+      const changes = diff<Claim>(before, next);
+      if (Object.keys(changes).length === 0) return before;
+      if (changes.estimateCreatedAt) {
+        if (estimateCreatedAt) {
+          const fail = (code: string) => invalidField('createdAt', code);
+          if (minute(estimateCreatedAt) < minute(before.createdAt)) throw fail('before_claim');
+          if (Date.parse(estimateCreatedAt) > Date.now()) throw fail('in_future');
+          if (before.estimateApprovedOn && toWarsaw(estimateCreatedAt).date > before.estimateApprovedOn) {
+            throw fail('after_approval');
+          }
+        } else if (before.estimateApprovedOn) {
+          throw new ApiError(409, 'approval_recorded');
+        }
+      }
+      const after = { ...before, ...next };
+      const columns = estimateFields.map((field) => `${estimateColumns[field]} = ?`).join(', ');
+      db.prepare(`UPDATE claims SET estimate_created_at = ?, ${columns} WHERE id = ?`).run(
+        after.estimateCreatedAt,
+        ...estimateFields.map((field) => {
+          const value = after[field];
+          return value === null ? null : Math.round(value * 100);
+        }),
+        id,
+      );
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'estimate', changes });
+      return findAccessibleClaim(db, actor, id);
+    })
+    .immediate();
+}
+
+/** Records the date of the vehicle inspection and whether it has taken place. */
+function setInspection(db: Db, actor: User, id: number, date: string | null, done: boolean): Claim {
+  return db
+    .transaction(() => {
+      const before = findAccessibleClaim(db, actor, id);
+      const changes = diff<Claim>(before, { inspectionDate: date, inspectionDone: done });
+      if (Object.keys(changes).length === 0) return before;
+      if (done && !date) throw invalidField('date', 'required');
+      if (done && date! > toWarsaw(Date.now()).date) throw invalidField('date', 'in_future');
+      db.prepare('UPDATE claims SET inspection_date = ?, inspection_done = ? WHERE id = ?').run(
+        date,
+        done ? 1 : 0,
+        id,
+      );
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'inspection', changes });
       return findAccessibleClaim(db, actor, id);
     })
     .immediate();
@@ -254,15 +333,17 @@ function readTimeline(db: Db, user: User, id: number): TimelineEntry[] {
   });
 }
 
-/** Adds the deadlines. Only managers are told that a year's holidays are missing. */
+/** Adds the deadlines and the document counts. Only managers are told that a year's holidays are missing. */
 function present(db: Db, user: User, claims: Claim[]): ClaimView[] {
   const calendar = loadCalendar(db);
   const forUser = (deadline: Deadline) => ({
     ...deadline,
     holidaysMissing: user.role === 'manager' && deadline.holidaysMissing,
   });
+  const checklists = loadChecklists(db, claims.map((claim) => claim.id));
   return claims.map((claim) => ({
     ...claim,
+    documents: summarise(checklists.get(claim.id)!),
     assessmentDeadline: forUser(
       assessmentDeadline(calendar, claim.createdAt, claim.estimateCreatedAt),
     ),
@@ -289,6 +370,31 @@ export const claimRoutes = new Hono<AppEnv>()
   .get('/:id/timeline', (c) =>
     c.json({ entries: readTimeline(c.var.db, c.var.user, readId(c)) }),
   )
+  .get('/:id/documents', (c) => {
+    const { id } = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    return c.json({ documents: loadChecklists(c.var.db, [id]).get(id), options: listTypes(c.var.db) });
+  })
+  .post('/:id/documents', async (c) => {
+    const input = await readBody(c, addDocumentSchema);
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    addClaimDocument(c.var.db, c.var.user.id, claim.id, input);
+    return respond(c, claim);
+  })
+  .put('/:id/documents/:typeId', async (c) => {
+    const { received } = await readBody(c, receivedSchema);
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    setDocumentReceived(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'), received);
+    return respond(c, claim);
+  })
+  .delete('/:id/documents/:typeId', (c) => {
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    removeClaimDocument(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'));
+    return respond(c, claim);
+  })
+  .put('/:id/inspection', async (c) => {
+    const { date, done } = await readBody(c, inspectionSchema);
+    return respond(c, setInspection(c.var.db, c.var.user, readId(c), date, done));
+  })
   .post('/', async (c) => {
     const schema = c.var.user.role === 'manager' ? managerCreateSchema : createSchema;
     const input = await readBody(c, schema);
@@ -303,8 +409,8 @@ export const claimRoutes = new Hono<AppEnv>()
     return respond(c, assignClaim(c.var.db, c.var.user, readId(c), assigneeId));
   })
   .put('/:id/estimate', async (c) => {
-    const { createdAt } = await readBody(c, estimateSchema);
-    return respond(c, setEstimate(c.var.db, c.var.user, readId(c), createdAt));
+    const input = await readBody(c, estimateSchema);
+    return respond(c, setEstimate(c.var.db, c.var.user, readId(c), input));
   })
   .put('/:id/approval', async (c) => {
     const { approvedOn } = await readBody(c, approvalSchema);

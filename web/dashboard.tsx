@@ -79,6 +79,8 @@ function Workload({ claims, users, now }: { claims: ClaimView[]; users: User[]; 
         <tr>
           <th scope="col">Doradca</th>
           <th scope="col">Szkody</th>
+          <th scope="col">Czeka na oględziny</th>
+          <th scope="col">Brakuje dokumentów</th>
           <th scope="col">Czeka na ocenę</th>
           <th scope="col">Czeka na zatwierdzenie</th>
           <th scope="col">Po terminie</th>
@@ -90,6 +92,8 @@ function Workload({ claims, users, now }: { claims: ClaimView[]; users: User[]; 
           <tr key={id}>
             <th scope="row">{name}{!active && <span className="muted"> (konto wyłączone)</span>}</th>
             <CountCell label="Szkody" value={counts.total} query={`doradca=${id}`} />
+            <CountCell label="Czeka na oględziny" value={counts.inspection} query={`doradca=${id}&ogledziny=czeka`} />
+            <CountCell label="Brakuje dokumentów" value={counts.documents} query={`doradca=${id}&dokumenty=braki`} />
             <CountCell label="Czeka na ocenę" value={counts.assessment} query={`doradca=${id}&etap=ocena`} />
             <CountCell label="Czeka na zatwierdzenie" value={counts.approval} query={`doradca=${id}&etap=zatwierdzenie`} />
             <CountCell label="Po terminie" value={counts.overdue} query={`doradca=${id}&termin=po`} tone="count-overdue" />
@@ -139,6 +143,8 @@ export function DashboardPage() {
       <ul className="tiles">
         <Tile label="Po terminie" value={counts.overdue} to="/szkody?termin=po" tone="overdue" />
         <Tile label="Termin w ciągu 24 godz." value={counts.soon} to="/szkody?termin=blisko" tone="soon" />
+        <Tile label="Czeka na oględziny" value={counts.inspection} to="/szkody?ogledziny=czeka" />
+        <Tile label="Brakuje dokumentów" value={counts.documents} to="/szkody?dokumenty=braki" />
         <Tile label="Czeka na ocenę i kosztorys" value={counts.assessment} to="/szkody?etap=ocena" />
         <Tile label="Czeka na zatwierdzenie" value={counts.approval} to="/szkody?etap=zatwierdzenie" />
         <Tile label="Nowe z ostatnich 7 dni" value={counts.recent} to={`/szkody?od=${newSince(now)}&sortuj=najnowsze`} />

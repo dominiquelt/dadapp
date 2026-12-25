@@ -7,6 +7,7 @@ import { api, RequestError, setSignedOutHandler } from './api.ts';
 import { ClaimPage } from './claim.tsx';
 import { ClaimsPage, NewClaimPage } from './claims.tsx';
 import { DashboardPage } from './dashboard.tsx';
+import { DocumentTypesPage } from './document-types.tsx';
 import { ErrorNote } from './form.tsx';
 import { HolidaysPage } from './holidays.tsx';
 import { LoginPage } from './login.tsx';
@@ -80,6 +81,7 @@ function App() {
           {user.role === 'manager' && <NavLink to="/pulpit">Pulpit</NavLink>}
           <NavLink to="/szkody">Szkody</NavLink>
           {user.role === 'manager' && <NavLink to="/pracownicy">Pracownicy</NavLink>}
+          {user.role === 'manager' && <NavLink to="/dokumenty">Dokumenty</NavLink>}
           {user.role === 'manager' && <NavLink to="/dni-wolne">Dni wolne</NavLink>}
           <NavLink to="/konto">Moje konto</NavLink>
         </nav>
@@ -92,6 +94,7 @@ function App() {
         <Route path="/szkody" element={<ClaimsPage me={user} />} />
         <Route path="/szkody/nowa" element={<NewClaimPage me={user} />} />
         <Route path="/szkody/:id" element={<ClaimPage me={user} />} />
+        {user.role === 'manager' && <Route path="/dokumenty" element={<DocumentTypesPage />} />}
         {user.role === 'manager' && <Route path="/dni-wolne" element={<HolidaysPage />} />}
         {user.role === 'manager' && (
           <Route path="/pracownicy" element={<UsersPage me={user} onSelfChanged={setUser} />} />

@@ -4,7 +4,9 @@ Claim management for a motor vehicle repair business. The interface is in Polish
 documentation are in English.
 
 Built so far: accounts, sign-in and roles; claim list with filtering and sorting, creation, details
-and history; the managers' dashboard; the estimate and approval deadlines; and the list of non-working days that managers edit.
+and history; the managers' dashboard; the estimate and approval deadlines; the list of non-working
+days that managers edit; the vehicle inspection; the checklist of required documents; and the
+estimate values.
 
 ## Run it
 
@@ -31,6 +33,20 @@ Monday to Saturday count; Sundays and the dates on the "Dni wolne" page do not (
 - Approval, 7 days: the end of the seventh counted day after the day of the estimate.
 
 Deadlines are calculated when shown, so editing the list also changes those of existing claims.
+
+## Documents, inspection and estimate
+
+Neither documents nor photos are uploaded; the app only records information about them.
+
+- Each claim has its own list of required documents, picked in a multi-select box. Each one is
+  received or missing. A document that was not picked is not needed.
+- Anyone working on a claim can add a new name. Names that differ only in letter case, Polish
+  diacritics, spaces or punctuation count as the same, and are refused.
+- Managers rename and withdraw names on the "Dokumenty" page. A withdrawn name cannot be picked, and
+  stays on claims that already have it.
+- The inspection has a date, which may be a planned one, and a done mark.
+- The estimate values are typed in by hand and are all optional. They are sent to
+  `PUT /api/claims/:id/estimate` as plain numbers, so a later PDF reader only needs to fill the form.
 
 ## Develop
 
