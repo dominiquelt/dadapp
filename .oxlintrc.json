@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "jsx-a11y", "import", "unicorn", "oxc"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": "off",
+    // Reports loading data on mount as synchronous even though state is only set after an await.
+    "react/set-state-in-effect": "off"
+  },
+  "ignorePatterns": ["dist", "data"]
+}
