@@ -66,6 +66,8 @@ export type Claim = {
   partsNotes: string;
   inspectionDate: string | null;
   inspectionDone: boolean;
+  /** When the car was handed back to the customer. The claim is closed once this is set. */
+  releasedOn: string | null;
 } & EstimateValues;
 
 export type ClaimView = Claim & {
@@ -111,6 +113,7 @@ const selectClaims = `
     claims.parts_status AS partsStatus, claims.parts_ordered_on AS partsOrderedOn,
     claims.parts_notes AS partsNotes,
     claims.inspection_date AS inspectionDate, claims.inspection_done AS inspectionDone,
+    claims.released_on AS releasedOn,
     ${estimateFields.map((field) => `claims.${estimateColumns[field]} / 100.0 AS ${field}`).join(', ')}
   FROM claims
   JOIN users AS author ON author.id = claims.author_id
@@ -148,6 +151,7 @@ const estimateSchema = z.strictObject({
   partsCost: amount(maxMoney),
 });
 const inspectionSchema = z.strictObject({ date: calendarDate.nullable(), done: z.boolean() });
+const releaseSchema = z.strictObject({ releasedOn: calendarDate.nullable() });
 const approvalSchema = z.strictObject({
   status: z.enum(approvalStatuses),
   approvedOn: calendarDate.nullable().optional(),
@@ -367,6 +371,34 @@ function setInspection(
 }
 
 /**
+ * Records the day the car was handed back, which closes the claim. A null date reopens a claim that
+ * was closed by mistake. Nothing else about the claim has to be finished first.
+ */
+function setRelease(
+  db: Db,
+  actor: User,
+  id: number,
+  { releasedOn }: z.infer<typeof releaseSchema>,
+  version: number | null,
+): Claim {
+  return db
+    .transaction(() => {
+      const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['release']);
+      const changes = diff<Claim>(before, { releasedOn });
+      if (Object.keys(changes).length === 0) return before;
+      if (releasedOn && releasedOn < toWarsaw(before.createdAt).date) {
+        throw invalidField('releasedOn', 'release_before_claim');
+      }
+      if (releasedOn && releasedOn > toWarsaw(Date.now()).date) throw invalidField('releasedOn', 'in_future');
+      db.prepare('UPDATE claims SET released_on = ? WHERE id = ?').run(releasedOn, id);
+      recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'release', changes });
+      return findAccessibleClaim(db, actor, id);
+    })
+    .immediate();
+}
+
+/**
  * Records where the insurer's approval of the estimate stands. Only an approved estimate has an
  * approval date. The 7-day deadline keeps running in every other state.
  */
@@ -578,6 +610,10 @@ export const claimRoutes = new Hono<AppEnv>()
   .put('/:id/inspection', async (c) => {
     const input = await readBody(c, inspectionSchema);
     return respond(c, setInspection(c.var.db, c.var.user, readId(c), input, readVersion(c)));
+  })
+  .put('/:id/release', async (c) => {
+    const input = await readBody(c, releaseSchema);
+    return respond(c, setRelease(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .post('/', async (c) => {
     const schema = c.var.user.role === 'manager' ? managerCreateSchema : createSchema;

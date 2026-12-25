@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClaimView } from '../server/claims.ts';
-import { countClaims, filterClaims, newSince, sortClaims, stageOf } from '../web/overview.ts';
+import { countClaims, filterClaims, newSince, sortClaims, stageOf, urgencyOf } from '../web/overview.ts';
 
 const now = Date.parse('2027-03-10T12:00:00.000Z');
 const deadline = (dueAt: string, doneAt: string | null = null) => ({ dueAt, doneAt, holidaysMissing: false });
@@ -34,6 +34,7 @@ function claim(id: number, patch: Partial<ClaimView> = {}): ClaimView {
     approvalDeadline: null,
     inspectionDate: null,
     inspectionDone: false,
+    releasedOn: null,
     totalNet: null,
     bodyworkHours: null,
     paintingHours: null,
@@ -118,4 +119,16 @@ test('sorting puts the most urgent first and orders numbers naturally', () => {
   assert.deepEqual(ids(sortClaims([claim(10), claim(9)], 'rejestracja')), [9, 10]);
   assert.deepEqual(ids(sortClaims(claims, 'doradca')), [4, 3, 1, 2]);
   assert.deepEqual(ids(sortClaims(claims, 'etap')), [4, 1, 2, 3]);
+});
+
+test('closed claims are not counted or urgent, and lists show them only on request', () => {
+  const closed = { ...overdue, id: 9, releasedOn: '2027-03-08' };
+  const withClosed = [...claims, closed];
+  assert.equal(stageOf(closed), 'closed');
+  assert.equal(urgencyOf(closed, now), null);
+  assert.deepEqual(countClaims(withClosed, now), countClaims(claims, now));
+  assert.deepEqual(ids(filterClaims(withClosed, {}, now)), ids(claims));
+  assert.deepEqual(ids(filterClaims(withClosed, { stan: 'zamkniete' }, now)), [9]);
+  assert.equal(filterClaims(withClosed, { stan: 'wszystkie' }, now).length, 5);
+  assert.deepEqual(filterClaims(withClosed, { stan: 'zamkniete', termin: 'po' }, now), []);
 });

@@ -125,6 +125,37 @@ function EstimateForm({ claim, onSaved, onClose }: FormProps) {
   );
 }
 
+/** Hands the car back, which closes the claim, or corrects or undoes that. */
+function ReleaseForm({ claim, onSaved, onClose }: FormProps) {
+  const [releasedOn, setReleasedOn] = useState(() => claim.releasedOn ?? toWarsaw(Date.now()).date);
+  const save = async (value: string | null) => {
+    const path = `/claims/${claim.id}/release`;
+    onSaved((await api<{ claim: ClaimView }>('PUT', path, { releasedOn: value }, claim.version)).claim);
+  };
+  const saving = useSubmit(() => save(releasedOn));
+  const reopening = useSubmit(() => save(null));
+
+  return (
+    <form onSubmit={saving.submit} noValidate>
+      <ErrorNote error={saving.error ?? reopening.error} />
+      <Field
+        label="Data wydania auta"
+        type="date"
+        hint={claim.releasedOn ? undefined : 'Po zapisaniu szkoda zostanie zamknięta.'}
+        value={releasedOn}
+        onValue={setReleasedOn}
+        error={saving.fields.releasedOn}
+      />
+      <Buttons pending={saving.pending} label={claim.releasedOn ? 'Zapisz' : 'Zamknij szkodę'} onClose={onClose} />
+      {claim.releasedOn && (
+        <button type="button" className="link" disabled={reopening.pending} onClick={() => void reopening.submit()}>
+          Otwórz szkodę ponownie (zamknięta przez pomyłkę)
+        </button>
+      )}
+    </form>
+  );
+}
+
 const fieldNames: Record<string, string> = {
   claimNumber: 'Numer szkody',
   registrationNumber: 'Numer rejestracyjny',
@@ -140,6 +171,12 @@ function describe({ action, changes }: TimelineEntry): string[] {
   if (action === 'created') return ['Utworzono szkodę'];
   if (action === 'assigned' && assigneeId) {
     return [`Zmieniono doradcę: ${assigneeId.from} → ${assigneeId.to}`];
+  }
+  if (action === 'release' && changes.releasedOn) {
+    const { from, to } = changes.releasedOn;
+    if (!to) return ['Otwarto szkodę ponownie', `Usunięto datę wydania auta: ${dayOrNone(from)}`];
+    if (!from) return [`Wydano auto i zamknięto szkodę: ${dayOrNone(to)}`];
+    return [`Data wydania auta: ${dayOrNone(from)} → ${dayOrNone(to)}`];
   }
   if (action === 'estimate') {
     const values = estimateFields.flatMap((field) => {
@@ -206,6 +243,7 @@ type Editing =
   | 'approval'
   | 'liability'
   | 'parts'
+  | 'release'
   | { order: RepairOrder | null };
 
 const titles: Record<Extract<Editing, string>, string> = {
@@ -216,6 +254,7 @@ const titles: Record<Extract<Editing, string>, string> = {
   approval: 'Zatwierdzenie kosztorysu',
   liability: 'Odpowiedzialność ubezpieczyciela',
   parts: 'Części zamienne',
+  release: 'Wydanie auta',
 };
 
 function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSaved: () => void }) {
@@ -261,6 +300,17 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
         <div><dt>Numer wewnętrzny</dt><dd>{claim.id}</dd></div>
       </dl>
 
+      {claim.releasedOn ? (
+        <div className="note note-success page-header">
+          <p>Szkoda zamknięta. Auto wydane {formatDate(claim.releasedOn)}.</p>
+          <button type="button" onClick={() => open('release')}>Popraw lub otwórz ponownie</button>
+        </div>
+      ) : (
+        <div>
+          <button type="button" onClick={() => open('release')}>Wydaj auto i zamknij szkodę</button>
+        </div>
+      )}
+
       <div className="panels">
         <section className="panel">
           <h2>Oględziny pojazdu</h2>
@@ -269,7 +319,7 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
         </section>
         <section className="panel">
           <h2>Ocena techniczna i kosztorys</h2>
-          <DeadlineStatus deadline={claim.assessmentDeadline} />
+          <DeadlineStatus deadline={claim.assessmentDeadline} closed={claim.releasedOn !== null} />
           <p>
             {claim.estimateCreatedAt
               ? `Sporządzono ${formatDateTime(claim.estimateCreatedAt)}`
@@ -324,6 +374,7 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
           {editing === 'approval' && <ApprovalForm {...form} />}
           {editing === 'liability' && <LiabilityForm {...form} />}
           {editing === 'parts' && <PartsForm {...form} />}
+          {editing === 'release' && <ReleaseForm {...form} />}
           {typeof editing === 'object' && <RepairOrderForm {...form} order={editing.order} />}
         </Dialog>
       )}

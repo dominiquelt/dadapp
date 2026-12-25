@@ -44,7 +44,7 @@ function Attention({ claims }: { claims: ClaimView[] }) {
               <ApprovalNote claim={claim} />
             </td>
             <td data-label="Termin">
-              <DeadlineStatus deadline={openDeadline(claim)!} />
+              <DeadlineStatus deadline={openDeadline(claim)!} closed={false} />
             </td>
           </tr>
         ))}
@@ -132,10 +132,10 @@ export function DashboardPage() {
     );
   }
 
-  const all = claims.data.claims;
-  const counts = countClaims(all, now);
+  const open = claims.data.claims.filter((claim) => !claim.releasedOn);
+  const counts = countClaims(open, now);
   const urgent = sortClaims(
-    all.filter((claim) => ['overdue', 'soon'].includes(urgencyOf(claim, now) ?? '')),
+    open.filter((claim) => ['overdue', 'soon'].includes(urgencyOf(claim, now) ?? '')),
     'termin',
   );
   return (
@@ -165,7 +165,7 @@ export function DashboardPage() {
       </section>
       <section className="section">
         <h2>Praca doradców</h2>
-        <Workload claims={all} users={users.data.users} now={now} />
+        <Workload claims={open} users={users.data.users} now={now} />
       </section>
     </main>
   );

@@ -6,16 +6,18 @@ import { deadlineState } from '../server/deadline-state.ts';
 import { addDays, toWarsaw } from '../server/warsaw.ts';
 import { approvalParams, liabilityParams, orderParams, partsParams } from './statuses.ts';
 
-/** The first step still outstanding. */
-export type Stage = 'assessment' | 'approval' | 'approved';
+/** The first step still outstanding. A closed claim has none. */
+export type Stage = 'assessment' | 'approval' | 'approved' | 'closed';
 
 export const stageNames: Record<Stage, string> = {
   assessment: 'Czeka na ocenę i kosztorys',
   approval: 'Czeka na zatwierdzenie',
   approved: 'Kosztorys zatwierdzony',
+  closed: 'Zamknięta',
 };
 
 export function stageOf(claim: ClaimView): Stage {
+  if (claim.releasedOn) return 'closed';
   if (!claim.estimateCreatedAt) return 'assessment';
   return claim.estimateApprovedOn ? 'approved' : 'approval';
 }
@@ -53,6 +55,7 @@ export const filterKeys = [
   'odpowiedzialnosc',
   'czesci',
   'zlecenie',
+  'stan',
 ] as const;
 export type Filters = Partial<Record<(typeof filterKeys)[number], string>>;
 
@@ -62,6 +65,12 @@ export const stageParams: Record<string, Stage> = {
   zatwierdzenie: 'approval',
   zatwierdzone: 'approved',
 };
+
+/** Lists show open claims unless the address asks for something else. */
+function inState({ releasedOn }: ClaimView, stan: string | undefined) {
+  if (stan === 'wszystkie') return true;
+  return stan === 'zamkniete' ? releasedOn !== null : releasedOn === null;
+}
 
 const fold = (value: string) => value.toLocaleLowerCase('pl');
 const squash = (value: string) => fold(value).replace(/\s+/g, '');
@@ -85,6 +94,7 @@ export function filterClaims(claims: ClaimView[], filters: Filters, now: number)
     const created = toWarsaw(claim.createdAt).date;
     const vehicle = fold(`${claim.make} ${claim.model}`);
     return (
+      inState(claim, filters.stan) &&
       (!numer || squash(claim.claimNumber).includes(squash(numer))) &&
       (!rejestracja || squash(claim.registrationNumber).includes(squash(rejestracja))) &&
       words.every((word) => vehicle.includes(word)) &&
@@ -118,7 +128,7 @@ export type Sort = keyof typeof sortNames;
 const collator = new Intl.Collator('pl', { numeric: true, sensitivity: 'base' });
 const byText = (read: (claim: ClaimView) => string) => (a: ClaimView, b: ClaimView) =>
   collator.compare(read(a), read(b));
-const stageOrder: Stage[] = ['assessment', 'approval', 'approved'];
+const stageOrder: Stage[] = ['assessment', 'approval', 'approved', 'closed'];
 // Claims with nothing outstanding go last.
 const due = (claim: ClaimView) => {
   const deadline = openDeadline(claim);
@@ -162,13 +172,15 @@ export function countClaims(claims: ClaimView[], now: number): Counts {
     total: 0, recent: 0, inspection: 0, documents: 0, assessment: 0, approval: 0, overdue: 0, soon: 0,
     refused: 0, liability: 0, partsToOrder: 0, partsAwaited: 0, orderMissing: 0,
   };
+  // Only open claims are work in progress.
   for (const claim of claims) {
+    if (claim.releasedOn) continue;
     counts.total++;
     if (!claim.inspectionDone) counts.inspection++;
     if (claim.documents.missing.length > 0) counts.documents++;
     if (toWarsaw(claim.createdAt).date >= since) counts.recent++;
     const stage = stageOf(claim);
-    if (stage !== 'approved') counts[stage]++;
+    if (stage === 'assessment' || stage === 'approval') counts[stage]++;
     if (approvalParams['odrzucone-poprawa']!.match(claim)) counts.refused++;
     if (liabilityParams['bez-odpowiedzi']!.match(claim)) counts.liability++;
     if (partsParams['do-zamowienia']!.match(claim)) counts.partsToOrder++;

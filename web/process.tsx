@@ -92,7 +92,7 @@ export function ApprovalPanel({ claim, onEdit }: { claim: ClaimView; onEdit: () 
           <div>
             <ApprovalBadge status={claim.approvalStatus} />
           </div>
-          <DeadlineStatus deadline={claim.approvalDeadline} />
+          <DeadlineStatus deadline={claim.approvalDeadline} closed={claim.releasedOn !== null} />
           {claim.estimateApprovedOn && <p>Zatwierdzono {formatDate(claim.estimateApprovedOn)}</p>}
           {claim.approvalNotes && <p className="note-text">{claim.approvalNotes}</p>}
           <button type="button" onClick={onEdit}>Zmień status</button>

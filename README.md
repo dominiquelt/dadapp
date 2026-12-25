@@ -61,6 +61,16 @@ Neither documents nor photos are uploaded; the app only records information abou
 - "Parts to order" and "no repair order" on the dashboard count only approved estimates. The claim
   list can also find every claim without parts ordered or without an order.
 
+## Closing a claim
+
+A claim is closed when the car is handed back to the customer: whoever may edit the claim records
+that day with "Wydaj auto i zamknij szkodę". Nothing else has to be finished first.
+
+- Closed claims are not counted on the dashboard and have no running or overdue deadlines.
+- The claim list shows open claims; "Stan szkody" finds the closed ones.
+- A claim closed by mistake can be reopened, which restores its deadlines. Closing, correcting the
+  date and reopening are all in the history.
+
 ## Develop
 
 Run `npm run dev` (API) and `npm run dev:web` (web app at http://localhost:5173) in two terminals.
