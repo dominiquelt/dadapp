@@ -4,6 +4,7 @@
 import type { ClaimView } from '../server/claims.ts';
 import { deadlineState } from '../server/deadline-state.ts';
 import { addDays, toWarsaw } from '../server/warsaw.ts';
+import { approvalParams, liabilityParams, orderParams, partsParams } from './statuses.ts';
 
 /** The first step still outstanding. */
 export type Stage = 'assessment' | 'approval' | 'approved';
@@ -48,6 +49,10 @@ export const filterKeys = [
   'termin',
   'ogledziny',
   'dokumenty',
+  'zatwierdzenie',
+  'odpowiedzialnosc',
+  'czesci',
+  'zlecenie',
 ] as const;
 export type Filters = Partial<Record<(typeof filterKeys)[number], string>>;
 
@@ -66,6 +71,12 @@ function documentsParam({ documents }: ClaimView) {
   return documents.missing.length > 0 ? 'braki' : 'komplet';
 }
 
+const matches = (
+  params: Record<string, { match: (claim: ClaimView) => boolean }>,
+  value: string | undefined,
+  claim: ClaimView,
+) => !value || (Object.hasOwn(params, value) && params[value]!.match(claim));
+
 export function filterClaims(claims: ClaimView[], filters: Filters, now: number): ClaimView[] {
   const { numer, rejestracja, pojazd, doradca, od, etap, termin, ogledziny, dokumenty } = filters;
   const to = filters.do;
@@ -83,7 +94,11 @@ export function filterClaims(claims: ClaimView[], filters: Filters, now: number)
       (!etap || stageOf(claim) === stageParams[etap]) &&
       (!termin || urgencyOf(claim, now) === urgencyParams[termin]) &&
       (!ogledziny || ogledziny === (claim.inspectionDone ? 'wykonane' : 'czeka')) &&
-      (!dokumenty || dokumenty === documentsParam(claim))
+      (!dokumenty || dokumenty === documentsParam(claim)) &&
+      matches(approvalParams, filters.zatwierdzenie, claim) &&
+      matches(liabilityParams, filters.odpowiedzialnosc, claim) &&
+      matches(partsParams, filters.czesci, claim) &&
+      matches(orderParams, filters.zlecenie, claim)
     );
   });
 }
@@ -125,7 +140,19 @@ export const sortClaims = (claims: ClaimView[], sort: Sort) =>
   claims.toSorted((a, b) => comparators[sort](a, b) || b.id - a.id);
 
 export type Counts = Record<
-  'total' | 'recent' | 'inspection' | 'documents' | 'assessment' | 'approval' | 'overdue' | 'soon',
+  | 'total'
+  | 'recent'
+  | 'inspection'
+  | 'documents'
+  | 'assessment'
+  | 'approval'
+  | 'overdue'
+  | 'soon'
+  | 'refused'
+  | 'liability'
+  | 'partsToOrder'
+  | 'partsAwaited'
+  | 'orderMissing',
   number
 >;
 
@@ -133,6 +160,7 @@ export function countClaims(claims: ClaimView[], now: number): Counts {
   const since = newSince(now);
   const counts = {
     total: 0, recent: 0, inspection: 0, documents: 0, assessment: 0, approval: 0, overdue: 0, soon: 0,
+    refused: 0, liability: 0, partsToOrder: 0, partsAwaited: 0, orderMissing: 0,
   };
   for (const claim of claims) {
     counts.total++;
@@ -141,6 +169,11 @@ export function countClaims(claims: ClaimView[], now: number): Counts {
     if (toWarsaw(claim.createdAt).date >= since) counts.recent++;
     const stage = stageOf(claim);
     if (stage !== 'approved') counts[stage]++;
+    if (approvalParams['odrzucone-poprawa']!.match(claim)) counts.refused++;
+    if (liabilityParams['bez-odpowiedzi']!.match(claim)) counts.liability++;
+    if (partsParams['do-zamowienia']!.match(claim)) counts.partsToOrder++;
+    if (partsParams['w-drodze']!.match(claim)) counts.partsAwaited++;
+    if (orderParams['do-wystawienia']!.match(claim)) counts.orderMissing++;
     const urgency = urgencyOf(claim, now);
     if (urgency === 'overdue' || urgency === 'soon') counts[urgency]++;
   }

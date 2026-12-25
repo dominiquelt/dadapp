@@ -28,6 +28,7 @@ const messages: Record<string, string> = {
   before_estimate: 'Zatwierdzenie nie może być wcześniejsze niż kosztorys.',
   after_approval: 'Kosztorys nie może być późniejszy niż jego zatwierdzenie.',
   approval_recorded: 'Najpierw usuń datę zatwierdzenia kosztorysu.',
+  before_inquiry: 'Odpowiedź nie może być wcześniejsza niż wysłanie zapytania.',
   estimate_missing: 'Najpierw zapisz sporządzenie kosztorysu.',
   holiday_exists: 'Ten dzień jest już na liście.',
   invalid_number: 'Podaj liczbę nie mniejszą niż 0, z najwyżej dwoma miejscami po przecinku.',

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { ClaimView, TimelineEntry } from '../server/claims.ts';
 import { type EstimateField, estimateFields } from '../server/estimate.ts';
+import type { RepairOrder } from '../server/statuses.ts';
 import type { User } from '../server/users.ts';
 import { toWarsaw } from '../server/warsaw.ts';
 import { api } from './api.ts';
@@ -9,20 +10,22 @@ import { AdvisorSelect, ClaimInputs } from './claims.tsx';
 import { DeadlineStatus, formatDate, formatDateTime } from './deadline.tsx';
 import { describeDocument, DocumentsPanel } from './documents.tsx';
 import { estimateLabels, formatEstimate, inputAmount, readAmount } from './estimate.ts';
-import { Dialog, ErrorNote, Field, LoadState, SubmitButton, useLoad, useSubmit } from './form.tsx';
+import { Buttons, Dialog, ErrorNote, Field, LoadState, useLoad, useSubmit } from './form.tsx';
 import { InspectionForm, InspectionStatus } from './inspection.tsx';
+import {
+  ApprovalForm,
+  ApprovalPanel,
+  describeProcess,
+  LiabilityForm,
+  LiabilityPanel,
+  PartsForm,
+  PartsPanel,
+  RepairOrderForm,
+  RepairOrdersPanel,
+} from './process.tsx';
 
 type Saved = (claim: ClaimView) => void;
 type FormProps = { claim: ClaimView; onSaved: Saved; onClose: () => void };
-
-function Buttons({ pending, label, onClose }: { pending: boolean; label: string; onClose: () => void }) {
-  return (
-    <div className="actions">
-      <SubmitButton pending={pending}>{label}</SubmitButton>
-      <button type="button" onClick={onClose}>Anuluj</button>
-    </div>
-  );
-}
 
 function EditForm({ claim, onSaved, onClose }: FormProps) {
   const [value, setValue] = useState({
@@ -122,35 +125,6 @@ function EstimateForm({ claim, onSaved, onClose }: FormProps) {
   );
 }
 
-/** Records or corrects the date of the insurer's approval; can also remove it. */
-function ApprovalForm({ claim, onSaved, onClose }: FormProps) {
-  const [value, setValue] = useState(() => claim.estimateApprovedOn ?? toWarsaw(Date.now()).date);
-  const save = async (approvedOn: string | null) => {
-    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/approval`, { approvedOn })).claim);
-  };
-  const saving = useSubmit(() => save(value));
-  const removing = useSubmit(() => save(null));
-
-  return (
-    <form onSubmit={saving.submit} noValidate>
-      <ErrorNote error={saving.error ?? removing.error} />
-      <Field
-        label="Data zatwierdzenia"
-        type="date"
-        value={value}
-        onValue={setValue}
-        error={saving.fields.approvedOn}
-      />
-      <Buttons pending={saving.pending} label="Zapisz" onClose={onClose} />
-      {claim.estimateApprovedOn && (
-        <button type="button" className="link" disabled={removing.pending} onClick={() => void removing.submit()}>
-          Usuń zatwierdzenie (zapisane przez pomyłkę)
-        </button>
-      )}
-    </form>
-  );
-}
-
 const fieldNames: Record<string, string> = {
   claimNumber: 'Numer szkody',
   registrationNumber: 'Numer rejestracyjny',
@@ -161,7 +135,7 @@ const fieldNames: Record<string, string> = {
 const dayOrNone = (date: unknown) => (date ? formatDate(String(date)) : 'brak');
 
 function describe({ action, changes }: TimelineEntry): string[] {
-  const { assigneeId, estimateCreatedAt, estimateApprovedOn } = changes;
+  const { assigneeId, estimateCreatedAt } = changes;
   const { inspectionDate, inspectionDone, document, documentStatus } = changes;
   if (action === 'created') return ['Utworzono szkodę'];
   if (action === 'assigned' && assigneeId) {
@@ -194,12 +168,8 @@ function describe({ action, changes }: TimelineEntry): string[] {
   if (action === 'document' && document && documentStatus) {
     return [describeDocument(String(document.to), documentStatus.from, documentStatus.to)];
   }
-  if (action === 'approval' && estimateApprovedOn) {
-    const { from, to } = estimateApprovedOn;
-    if (!to) return ['Usunięto zatwierdzenie kosztorysu'];
-    const verb = from ? 'Poprawiono datę zatwierdzenia' : 'Kosztorys zatwierdzony';
-    return [`${verb}: ${formatDate(String(to))}`];
-  }
+  const process = describeProcess(action, changes);
+  if (process) return process;
   return Object.entries(changes).map(
     ([field, { from, to }]) => `${fieldNames[field] ?? field}: ${from} → ${to}`,
   );
@@ -215,7 +185,7 @@ function Timeline({ claimId }: { claimId: number }) {
         <ol className="timeline">
           {data.entries.map((entry) => (
             <li key={entry.id}>
-              {describe(entry).map((line) => <p key={line}>{line}</p>)}
+              {describe(entry).map((line, index) => <p key={index}>{line}</p>)}
               <p className="muted">
                 <time dateTime={entry.at}>{formatDateTime(entry.at)}</time>
                 {`, ${entry.actorName ?? 'serwer'}`}
@@ -228,14 +198,24 @@ function Timeline({ claimId }: { claimId: number }) {
   );
 }
 
-type Editing = 'details' | 'assignee' | 'inspection' | 'estimate' | 'approval';
+type Editing =
+  | 'details'
+  | 'assignee'
+  | 'inspection'
+  | 'estimate'
+  | 'approval'
+  | 'liability'
+  | 'parts'
+  | { order: RepairOrder | null };
 
-const titles: Record<Editing, string> = {
+const titles: Record<Extract<Editing, string>, string> = {
   details: 'Dane szkody',
   assignee: 'Przydziel doradcę',
   inspection: 'Oględziny pojazdu',
   estimate: 'Ocena i kosztorys',
   approval: 'Zatwierdzenie kosztorysu',
+  liability: 'Odpowiedzialność ubezpieczyciela',
+  parts: 'Części zamienne',
 };
 
 function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSaved: () => void }) {
@@ -306,25 +286,12 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
             {claim.estimateCreatedAt ? 'Popraw kosztorys' : 'Zapisz sporządzenie'}
           </button>
         </section>
-        <section className="panel">
-          <h2>Zatwierdzenie kosztorysu</h2>
-          {claim.approvalDeadline ? (
-            <>
-              <DeadlineStatus deadline={claim.approvalDeadline} />
-              <p>
-                {claim.estimateApprovedOn
-                  ? `Zatwierdzono ${formatDate(claim.estimateApprovedOn)}`
-                  : 'Jeszcze nie zatwierdzono.'}
-              </p>
-              <button type="button" onClick={() => setEditing('approval')}>
-                {claim.estimateApprovedOn ? 'Popraw datę' : 'Zapisz zatwierdzenie'}
-              </button>
-            </>
-          ) : (
-            <p className="muted">Termin 7 dni zacznie się po sporządzeniu kosztorysu.</p>
-          )}
-        </section>
+        <ApprovalPanel claim={claim} onEdit={() => setEditing('approval')} />
+        <LiabilityPanel claim={claim} onEdit={() => setEditing('liability')} />
+        <PartsPanel claim={claim} onEdit={() => setEditing('parts')} />
       </div>
+
+      <RepairOrdersPanel claim={claim} onEdit={(order) => setEditing({ order })} />
 
       <DocumentsPanel
         claimId={claim.id}
@@ -337,12 +304,24 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
       <Timeline key={version} claimId={claim.id} />
 
       {editing && (
-        <Dialog title={titles[editing]} onClose={close}>
+        <Dialog
+          title={
+            typeof editing === 'string'
+              ? titles[editing]
+              : editing.order
+                ? 'Popraw zlecenie naprawy'
+                : 'Nowe zlecenie naprawy'
+          }
+          onClose={close}
+        >
           {editing === 'details' && <EditForm {...form} />}
           {editing === 'assignee' && <AssignForm {...form} />}
           {editing === 'inspection' && <InspectionForm {...form} />}
           {editing === 'estimate' && <EstimateForm {...form} />}
           {editing === 'approval' && <ApprovalForm {...form} />}
+          {editing === 'liability' && <LiabilityForm {...form} />}
+          {editing === 'parts' && <PartsForm {...form} />}
+          {typeof editing === 'object' && <RepairOrderForm {...form} order={editing.order} />}
         </Dialog>
       )}
     </main>

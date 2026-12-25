@@ -64,11 +64,49 @@ export function Field({ label, hint, error, onValue, ...input }: FieldProps) {
   );
 }
 
+export function TextArea({
+  label,
+  value,
+  onValue,
+  error,
+}: {
+  label: string;
+  value: string;
+  onValue: (value: string) => void;
+  error?: string | undefined;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        rows={4}
+        maxLength={2000}
+        value={value}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-help` : undefined}
+        onChange={(event) => onValue(event.target.value)}
+      />
+      {error && <p id={`${id}-help`} className="field-error">{message(error)}</p>}
+    </div>
+  );
+}
+
 export function SubmitButton({ pending, children }: { pending: boolean; children: ReactNode }) {
   return (
     <button type="submit" className="primary" disabled={pending}>
       {pending ? 'Zapisywanie…' : children}
     </button>
+  );
+}
+
+export function Buttons({ pending, label, onClose }: { pending: boolean; label: string; onClose: () => void }) {
+  return (
+    <div className="actions">
+      <SubmitButton pending={pending}>{label}</SubmitButton>
+      <button type="button" onClick={onClose}>Anuluj</button>
+    </div>
   );
 }
 

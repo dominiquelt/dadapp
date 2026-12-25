@@ -27,6 +27,9 @@ export class ApiError extends Error {
 export const text = (max: number) =>
   z.string({ error: 'required' }).trim().min(1, 'required').max(max, 'too_long');
 
+/** Optional free text. Omitted keeps the stored value; an empty string clears it. */
+export const notes = z.string().trim().max(2000, 'too_long').optional();
+
 const dateMessage = (issue: { input?: unknown }) =>
   issue.input === undefined || issue.input === '' ? 'required' : 'invalid_date';
 
