@@ -21,6 +21,15 @@ const messages: Record<string, string> = {
   password_mismatch: 'Hasła nie są takie same.',
   wrong_password: 'Obecne hasło jest nieprawidłowe.',
   invalid_assignee: 'Wybierz doradcę z aktywnym kontem.',
+  // Claims and holidays
+  invalid_date: 'Podaj prawidłową datę.',
+  in_future: 'Data nie może być z przyszłości.',
+  before_claim: 'Kosztorys nie może być wcześniejszy niż zgłoszenie szkody.',
+  before_estimate: 'Zatwierdzenie nie może być wcześniejsze niż kosztorys.',
+  after_approval: 'Kosztorys nie może być późniejszy niż jego zatwierdzenie.',
+  approval_recorded: 'Najpierw usuń datę zatwierdzenia kosztorysu.',
+  estimate_missing: 'Najpierw zapisz sporządzenie kosztorysu.',
+  holiday_exists: 'Ten dzień jest już na liście.',
   // Sign-in and accounts
   invalid_credentials: 'Nieprawidłowy adres e-mail lub hasło.',
   too_many_attempts: 'Zbyt wiele prób. Spróbuj ponownie za 15 minut.',

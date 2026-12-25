@@ -12,6 +12,8 @@
   --danger-surface: #fbecea;
   --success: #21633c;
   --success-surface: #e8f3ec;
+  --warning: #7a4d00;
+  --warning-surface: #fdf0d5;
   font: 16px/1.5 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -161,6 +163,42 @@ button.link {
   text-underline-offset: 3px;
 }
 
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+}
+
+a.button.primary {
+  color: #fff;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.tabs {
+  display: flex;
+  gap: 24px;
+}
+
+.tabs label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+
 /* Forms */
 form {
   display: grid;
@@ -183,7 +221,8 @@ legend {
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: 42px;
   padding: 8px 12px;
@@ -194,7 +233,8 @@ legend {
   border-radius: 6px;
 }
 
-.field input[aria-invalid] {
+.field input[aria-invalid],
+.field select[aria-invalid] {
   border: 2px solid var(--danger);
 }
 
@@ -329,6 +369,72 @@ tr.inactive {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.note-warning {
+  color: var(--warning);
+  background: var(--warning-surface);
+}
+
+.deadline {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.badge {
+  padding: 1px 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: #e6eef2;
+  border-radius: 4px;
+}
+
+.badge-soon,
+.badge-done_late {
+  color: var(--warning);
+  background: var(--warning-surface);
+}
+
+.badge-overdue {
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.badge-done {
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.warning {
+  font-size: 0.875rem;
+  color: var(--warning);
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.panel {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.timeline {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 /* On phones each table row becomes a block with labelled values. */
