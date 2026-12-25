@@ -19,9 +19,10 @@
 
 - Change the schema with a new numbered file in `server/migrations/`. Never edit one already merged.
 - Timestamps are ISO 8601 UTC in the database, and are shown in Europe/Warsaw time.
-- Deadlines count Saturdays but not Sundays (Europe/Warsaw days): 48 hours from claim creation for
-  the assessment, 7 days from estimate creation for the approval. Public holidays count as normal
-  days unless the owner says otherwise.
+- Deadlines count Saturdays but skip Sundays and every date in the `holidays` table (Europe/Warsaw
+  days): 48 hours from claim creation for the assessment, 7 days from estimate creation for the
+  approval. Never hardcode holidays. The table is filled up to 2035; a deadline in a year with no
+  entries must show a warning to managers, not silently ignore holidays.
 - Every change to a user or claim calls `recordAudit` in the same transaction. The audit log is
   append-only and must never contain passwords.
 - `claim_number` is the insurer's number and may repeat; `id` identifies the claim.
