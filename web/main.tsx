@@ -6,6 +6,7 @@ import { AccountPage, FirstPasswordPage } from './account.tsx';
 import { api, RequestError, setSignedOutHandler } from './api.ts';
 import { ClaimPage } from './claim.tsx';
 import { ClaimsPage, NewClaimPage } from './claims.tsx';
+import { DashboardPage } from './dashboard.tsx';
 import { ErrorNote } from './form.tsx';
 import { HolidaysPage } from './holidays.tsx';
 import { LoginPage } from './login.tsx';
@@ -70,10 +71,13 @@ function App() {
   }
 
   return (
-    <BrowserRouter>
+    // The claim filters are kept in the address. Updating it in a transition would move the cursor
+    // to the end of a field while the user types in the middle of it.
+    <BrowserRouter useTransitions={false}>
       <header className="app-header">
         <span className="brand">Szkody komunikacyjne</span>
         <nav aria-label="Główne menu">
+          {user.role === 'manager' && <NavLink to="/pulpit">Pulpit</NavLink>}
           <NavLink to="/szkody">Szkody</NavLink>
           {user.role === 'manager' && <NavLink to="/pracownicy">Pracownicy</NavLink>}
           {user.role === 'manager' && <NavLink to="/dni-wolne">Dni wolne</NavLink>}
@@ -84,6 +88,7 @@ function App() {
       </header>
       <ErrorNote error={error} />
       <Routes>
+        {user.role === 'manager' && <Route path="/pulpit" element={<DashboardPage />} />}
         <Route path="/szkody" element={<ClaimsPage me={user} />} />
         <Route path="/szkody/nowa" element={<NewClaimPage me={user} />} />
         <Route path="/szkody/:id" element={<ClaimPage me={user} />} />
@@ -92,7 +97,7 @@ function App() {
           <Route path="/pracownicy" element={<UsersPage me={user} onSelfChanged={setUser} />} />
         )}
         <Route path="/konto" element={<AccountPage user={user} onChanged={setUser} />} />
-        <Route path="*" element={<Navigate to="/szkody" replace />} />
+        <Route path="*" element={<Navigate to={user.role === 'manager' ? '/pulpit' : '/szkody'} replace />} />
       </Routes>
     </BrowserRouter>
   );

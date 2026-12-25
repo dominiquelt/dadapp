@@ -35,7 +35,7 @@ const stateText: Record<DeadlineState, string> = {
 };
 
 /** The current time, refreshed so that remaining time does not go stale on an open page. */
-function useNow() {
+export function useNow() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);

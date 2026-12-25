@@ -125,6 +125,14 @@ export function useLoad<T>(path: string) {
   return { data: current?.data, error: current?.error ?? null, reload };
 }
 
+/** Reloads every minute, so that an overview left open shows other people's changes. */
+export function useRefresh(reload: () => Promise<void>) {
+  useEffect(() => {
+    const timer = setInterval(() => void reload(), 60_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+}
+
 export function LoadState(props: { data: unknown; error: RequestError | null; onRetry: () => void }) {
   if (props.error) {
     return (

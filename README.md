@@ -3,8 +3,8 @@
 Claim management for a motor vehicle repair business. The interface is in Polish; code and
 documentation are in English.
 
-Built so far: accounts, sign-in and roles; claim list, creation, details and history; the estimate
-and approval deadlines; and the list of non-working days that managers edit.
+Built so far: accounts, sign-in and roles; claim list with filtering and sorting, creation, details
+and history; the managers' dashboard; the estimate and approval deadlines; and the list of non-working days that managers edit.
 
 ## Run it
 
