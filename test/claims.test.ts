@@ -53,12 +53,38 @@ test('an advisor cannot list, read, edit or assign another advisor’s claim', a
   assert.equal((await anna.call('GET', path)).data.claim.make, 'Škoda');
 });
 
-test('managers see every claim but do not create or edit them', async () => {
-  const { manager, path } = await office();
+test('managers see and edit every claim', async () => {
+  const { db, manager, anna, path } = await office();
   assert.equal((await manager.call('GET', '/api/claims')).data.claims.length, 1);
-  assert.equal((await manager.call('GET', path)).status, 200);
-  assert.equal((await manager.call('POST', '/api/claims', input)).status, 403);
-  assert.equal((await manager.call('PATCH', path, { make: 'Fiat' })).status, 403);
+  const edited = await manager.call('PATCH', path, { make: 'Fiat' });
+  assert.equal(edited.data.claim.make, 'Fiat');
+  assert.equal(edited.data.claim.authorId, anna.id, 'the author does not change');
+  const { actor } = db.prepare('SELECT actor_id AS actor FROM audit_log ORDER BY id DESC').get() as {
+    actor: number;
+  };
+  assert.equal(actor, manager.id);
+});
+
+test('a manager creates a claim and chooses the advisor now or later', async () => {
+  const { manager, anna, piotr } = await office();
+  const now = await manager.call('POST', '/api/claims', { ...input, assigneeId: piotr.id });
+  assert.equal(now.status, 201);
+  assert.equal(now.data.claim.authorId, manager.id);
+  assert.equal((await piotr.call('GET', `/api/claims/${now.data.claim.id}`)).status, 200);
+  assert.equal((await anna.call('GET', `/api/claims/${now.data.claim.id}`)).status, 404);
+
+  const later = (await manager.call('POST', '/api/claims', input)).data.claim;
+  assert.equal(later.assigneeId, manager.id);
+  assert.equal((await anna.call('GET', `/api/claims/${later.id}`)).status, 404);
+  await manager.call('PUT', `/api/claims/${later.id}/assignee`, { assigneeId: anna.id });
+  assert.equal((await anna.call('GET', `/api/claims/${later.id}`)).status, 200);
+
+  await manager.call('PATCH', `/api/users/${piotr.id}`, { isActive: false });
+  for (const assigneeId of [piotr.id, 999]) {
+    const { status, data } = await manager.call('POST', '/api/claims', { ...input, assigneeId });
+    assert.equal(status, 400);
+    assert.equal(data.error.fields.assigneeId, 'invalid_assignee');
+  }
 });
 
 test('an assigned advisor gains access and the author keeps it', async () => {

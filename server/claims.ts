@@ -37,24 +37,27 @@ const createSchema = z.strictObject({
   model: text(100),
 });
 const updateSchema = createSchema.partial();
+const assigneeSchema = z.strictObject({ assigneeId: z.int().positive() });
+// Managers may choose the advisor straight away; until they do, the claim is their own.
+const managerCreateSchema = createSchema.extend(assigneeSchema.partial().shape);
 
 /**
- * Loads a claim the user may see: managers see all, advisors only claims they created or are
+ * Loads a claim the user may see and edit: managers all, advisors only claims they created or are
  * assigned to. Everything that belongs to a claim (documents, photos, estimates...) must go
- * through this function or `findEditableClaim`. Hidden claims look the same as missing ones.
+ * through this function. Hidden claims look the same as missing ones.
  */
-export function findVisibleClaim(db: Db, user: User, id: number): Claim {
+export function findAccessibleClaim(db: Db, user: User, id: number): Claim {
   const claim = db.prepare(`${selectClaims} WHERE claims.id = ?`).get(id) as Claim | undefined;
   const visible = user.role === 'manager' || claim?.authorId === user.id || claim?.assigneeId === user.id;
   if (!claim || !visible) throw new ApiError(404, 'not_found');
   return claim;
 }
 
-/** Only advisors edit claim data; managers review it and assign advisors. */
-export function findEditableClaim(db: Db, user: User, id: number): Claim {
-  const claim = findVisibleClaim(db, user, id);
-  if (user.role !== 'advisor') throw new ApiError(403, 'forbidden');
-  return claim;
+function assertActiveAdvisor(db: Db, id: number) {
+  const user = findUser(db, id);
+  if (!user?.isActive || user.role !== 'advisor') {
+    throw new ApiError(400, 'validation_failed', { assigneeId: 'invalid_assignee' });
+  }
 }
 
 function listClaims(db: Db, user: User, scope: 'mine' | 'all'): Claim[] {
@@ -70,9 +73,10 @@ function listClaims(db: Db, user: User, scope: 'mine' | 'all'): Claim[] {
     .all({ id: user.id }) as Claim[];
 }
 
-function createClaim(db: Db, author: User, input: z.infer<typeof createSchema>): Claim {
+function createClaim(db: Db, author: User, input: z.infer<typeof managerCreateSchema>): Claim {
   return db
     .transaction(() => {
+      if (input.assigneeId !== undefined) assertActiveAdvisor(db, input.assigneeId);
       const { lastInsertRowid } = db
         .prepare(
           `INSERT INTO claims
@@ -85,12 +89,12 @@ function createClaim(db: Db, author: User, input: z.infer<typeof createSchema>):
           input.make,
           input.model,
           author.id,
-          author.id,
+          input.assigneeId ?? author.id,
           new Date().toISOString(),
         );
       const entityId = Number(lastInsertRowid);
       recordAudit(db, { actorId: author.id, entityType: 'claim', entityId, action: 'created' });
-      return findVisibleClaim(db, author, entityId);
+      return findAccessibleClaim(db, author, entityId);
     })
     .immediate();
 }
@@ -98,7 +102,7 @@ function createClaim(db: Db, author: User, input: z.infer<typeof createSchema>):
 function updateClaim(db: Db, actor: User, id: number, patch: z.infer<typeof updateSchema>): Claim {
   return db
     .transaction(() => {
-      const before = findEditableClaim(db, actor, id);
+      const before = findAccessibleClaim(db, actor, id);
       const changes = diff<Claim>(before, patch);
       if (Object.keys(changes).length === 0) return before;
       const after = { ...before, ...patch };
@@ -106,7 +110,7 @@ function updateClaim(db: Db, actor: User, id: number, patch: z.infer<typeof upda
         'UPDATE claims SET claim_number = ?, registration_number = ?, make = ?, model = ? WHERE id = ?',
       ).run(after.claimNumber, after.registrationNumber, after.make, after.model, id);
       recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'updated', changes });
-      return findVisibleClaim(db, actor, id);
+      return findAccessibleClaim(db, actor, id);
     })
     .immediate();
 }
@@ -114,16 +118,13 @@ function updateClaim(db: Db, actor: User, id: number, patch: z.infer<typeof upda
 function assignClaim(db: Db, actor: User, id: number, assigneeId: number): Claim {
   return db
     .transaction(() => {
-      const before = findVisibleClaim(db, actor, id);
-      const assignee = findUser(db, assigneeId);
-      if (!assignee?.isActive || assignee.role !== 'advisor') {
-        throw new ApiError(400, 'validation_failed', { assigneeId: 'invalid_assignee' });
-      }
+      const before = findAccessibleClaim(db, actor, id);
+      assertActiveAdvisor(db, assigneeId);
       const changes = diff<Claim>(before, { assigneeId });
       if (Object.keys(changes).length === 0) return before;
       db.prepare('UPDATE claims SET assignee_id = ? WHERE id = ?').run(assigneeId, id);
       recordAudit(db, { actorId: actor.id, entityType: 'claim', entityId: id, action: 'assigned', changes });
-      return findVisibleClaim(db, actor, id);
+      return findAccessibleClaim(db, actor, id);
     })
     .immediate();
 }
@@ -137,9 +138,10 @@ export const claimRoutes = new Hono<AppEnv>()
     }
     return c.json({ claims: listClaims(db, user, scope) });
   })
-  .get('/:id', (c) => c.json({ claim: findVisibleClaim(c.var.db, c.var.user, readId(c)) }))
-  .post('/', requireRole('advisor'), async (c) => {
-    const input = await readBody(c, createSchema);
+  .get('/:id', (c) => c.json({ claim: findAccessibleClaim(c.var.db, c.var.user, readId(c)) }))
+  .post('/', async (c) => {
+    const schema = c.var.user.role === 'manager' ? managerCreateSchema : createSchema;
+    const input = await readBody(c, schema);
     return c.json({ claim: createClaim(c.var.db, c.var.user, input) }, 201);
   })
   .patch('/:id', async (c) => {
@@ -147,6 +149,6 @@ export const claimRoutes = new Hono<AppEnv>()
     return c.json({ claim: updateClaim(c.var.db, c.var.user, readId(c), patch) });
   })
   .put('/:id/assignee', requireRole('manager'), async (c) => {
-    const { assigneeId } = await readBody(c, z.strictObject({ assigneeId: z.int().positive() }));
+    const { assigneeId } = await readBody(c, assigneeSchema);
     return c.json({ claim: assignClaim(c.var.db, c.var.user, readId(c), assigneeId) });
   });

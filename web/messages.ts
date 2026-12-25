@@ -20,6 +20,7 @@ const messages: Record<string, string> = {
   password_unchanged: 'Nowe hasło musi być inne niż obecne.',
   password_mismatch: 'Hasła nie są takie same.',
   wrong_password: 'Obecne hasło jest nieprawidłowe.',
+  invalid_assignee: 'Wybierz doradcę z aktywnym kontem.',
   // Sign-in and accounts
   invalid_credentials: 'Nieprawidłowy adres e-mail lub hasło.',
   too_many_attempts: 'Zbyt wiele prób. Spróbuj ponownie za 15 minut.',
