@@ -61,6 +61,7 @@ const routes: [method: string, route: string, access: 'manager' | 'claim' | 'any
   ['PUT', '/api/claims/:id/approval', 'claim', () => ({ status: 'awaiting' })],
   ['PUT', '/api/claims/:id/liability', 'claim', () => ({ status: 'inquiry_sent', inquiryOn: today(), answeredOn: null })],
   ['PUT', '/api/claims/:id/parts', 'claim', () => ({ status: 'ordered', orderedOn: today() })],
+  ['PUT', '/api/claims/:id/release', 'claim', () => ({ releasedOn: today() })],
   ['POST', '/api/claims/:id/repair-orders', 'claim', order],
   ['PUT', '/api/claims/:id/repair-orders/:orderId', 'claim', order],
 ];

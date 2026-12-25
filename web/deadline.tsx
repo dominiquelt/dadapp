@@ -44,8 +44,10 @@ export function useNow() {
   return now;
 }
 
-export function DeadlineStatus({ deadline }: { deadline: Deadline }) {
+export function DeadlineStatus({ deadline, closed }: { deadline: Deadline; closed: boolean }) {
   const now = useNow();
+  // Nothing is due on a closed claim.
+  if (closed && !deadline.doneAt) return <span className="muted">Nieukończone przed zamknięciem szkody</span>;
   const state = deadlineState(deadline, now);
   const difference = Date.parse(deadline.dueAt) - now;
   return (

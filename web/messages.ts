@@ -33,6 +33,7 @@ const messages: Record<string, string> = {
   approval_recorded: 'Najpierw usuń datę zatwierdzenia kosztorysu.',
   before_inquiry: 'Odpowiedź nie może być wcześniejsza niż wysłanie zapytania.',
   estimate_missing: 'Najpierw zapisz sporządzenie kosztorysu.',
+  release_before_claim: 'Wydanie auta nie może być wcześniejsze niż zgłoszenie szkody.',
   holiday_exists: 'Ten dzień jest już na liście.',
   invalid_number: 'Podaj liczbę nie mniejszą niż 0, z najwyżej dwoma miejscami po przecinku.',
   number_too_big: 'Wartość jest za duża.',

@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { ClaimView } from '../server/claims.ts';
 import type { User } from '../server/users.ts';
 import { api } from './api.ts';
-import { DeadlineStatus, formatDateTime, useNow } from './deadline.tsx';
+import { DeadlineStatus, formatDate, formatDateTime, useNow } from './deadline.tsx';
 import { DocumentCount } from './documents.tsx';
 import { ErrorNote, Field, LoadState, Select, SubmitButton, useLoad, useRefresh, useSubmit } from './form.tsx';
 import { InspectionStatus } from './inspection.tsx';
@@ -58,6 +58,11 @@ function ClaimFilters({
   );
   return (
     <search className="filters">
+      <Select label="Stan szkody" value={filters.stan ?? ''} onValue={(value) => onParam('stan', value)}>
+        <option value="">Otwarte</option>
+        <option value="zamkniete">Zamknięte</option>
+        <option value="wszystkie">Wszystkie</option>
+      </Select>
       {field('numer', 'Numer szkody')}
       {field('rejestracja', 'Numer rejestracyjny')}
       {field('pojazd', 'Marka i model')}
@@ -108,6 +113,12 @@ export function ClaimsPage({ me }: { me: User }) {
   const requested = params.get('sortuj') ?? '';
   const sort: Sort = Object.hasOwn(sortNames, requested) ? (requested as Sort) : 'termin';
   const shown = sortClaims(filterClaims(data?.claims ?? [], filters, now), sort);
+  const inState = filterClaims(data?.claims ?? [], { stan: filters.stan ?? '' }, now);
+  // Someone searching for a car must learn that it is among the closed claims.
+  const hiddenClosed =
+    !filters.stan && (filters.numer || filters.rejestracja || filters.pojazd)
+      ? filterClaims(data?.claims ?? [], { ...filters, stan: 'zamkniete' }, now).length
+      : 0;
   const setParam: SetParam = (key, value) =>
     setParams(
       (current) => {
@@ -159,10 +170,16 @@ export function ClaimsPage({ me }: { me: User }) {
             onParam={setParam}
           />
           <div className="page-header">
-            <output className="muted">Liczba szkód: {shown.length} z {data.claims.length}</output>
+            <output className="muted">Liczba szkód: {shown.length} z {inState.length}</output>
             {filtered && <button type="button" onClick={clearFilters}>Wyczyść filtry</button>}
           </div>
         </>
+      )}
+      {hiddenClosed > 0 && (
+        <p className="note">
+          Pasujące zamknięte szkody: {hiddenClosed}.{' '}
+          <button type="button" className="link" onClick={() => setParam('stan', 'wszystkie')}>Pokaż także zamknięte</button>
+        </p>
       )}
       {data && data.claims.length > 0 && shown.length === 0 && (
         <p className="muted">Żadna szkoda nie pasuje do filtrów.</p>
@@ -192,20 +209,23 @@ export function ClaimsPage({ me }: { me: User }) {
                 <td data-label="Numer szkody">{claim.claimNumber}</td>
                 <td data-label="Doradca">{claim.assigneeName}</td>
                 <td data-label="Utworzono" className="nowrap">{formatDateTime(claim.createdAt)}</td>
-                <td data-label="Etap">{stageNames[stageOf(claim)]}</td>
+                <td data-label="Etap">
+                  {stageNames[stageOf(claim)]}
+                  {claim.releasedOn && <div className="muted">Auto wydane {formatDate(claim.releasedOn)}</div>}
+                </td>
                 <td data-label="Oględziny i dokumenty">
                   <InspectionStatus claim={claim} />
                   <DocumentCount summary={claim.documents} />
                 </td>
                 <td data-label="Ocena i kosztorys">
-                  <DeadlineStatus deadline={claim.assessmentDeadline} />
+                  <DeadlineStatus deadline={claim.assessmentDeadline} closed={claim.releasedOn !== null} />
                 </td>
                 <td data-label="Zatwierdzenie">
                   <ApprovalNote claim={claim} />
                   {claim.approvalDeadline ? (
-                    <DeadlineStatus deadline={claim.approvalDeadline} />
+                    <DeadlineStatus deadline={claim.approvalDeadline} closed={claim.releasedOn !== null} />
                   ) : (
-                    <span className="muted">Po kosztorysie</span>
+                    <span className="muted">{claim.releasedOn ? '—' : 'Po kosztorysie'}</span>
                   )}
                 </td>
                 <td data-label="Dalsze kroki">
