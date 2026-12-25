@@ -27,7 +27,7 @@ export function InspectionForm({
   const [date, setDate] = useState(() => claim.inspectionDate ?? toWarsaw(Date.now()).date);
   const [done, setDone] = useState(claim.inspectionDone);
   const { submit, pending, error, fields } = useSubmit(async () => {
-    await api('PUT', `/claims/${claim.id}/inspection`, { date: date || null, done });
+    await api('PUT', `/claims/${claim.id}/inspection`, { date: date || null, done }, claim.version);
     onSaved();
   });
   return (

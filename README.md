@@ -75,10 +75,30 @@ Before committing: `npm run lint`, `npm run build` (includes type checking) and 
 | Web app | React, React Router, Vite | |
 | Passwords, tests | Built into Node.js | No extra dependencies |
 
+## When two people edit the same claim
+
+A form that was opened before someone else changed the same part of the claim is refused with
+`claim_changed`, instead of silently undoing their change. Different parts of a claim can be edited
+at the same time.
+
 ## Before real use
 
-- Serve it over HTTPS through a reverse proxy that keeps the original `Host` header. Sign-in cookies
-  only work over HTTPS, except on localhost. Settings are listed in `.env.example`.
-- The server needs a persistent disk for `data/`, and automatic backups, which are not set up yet.
-  While the server is running, copy the database with `sqlite3 data/app.db ".backup copy.db"`,
-  not by copying the file.
+None of this is set up yet.
+
+- **Hosting.** One server with Node.js 22.22 or newer and a persistent disk for `data/`. Run a single
+  instance under a service that restarts it, using a system account of its own.
+- **HTTPS.** Put a reverse proxy in front that keeps the original `Host` header. Sign-in cookies only
+  work over HTTPS, except on localhost. Settings are listed in `.env.example`.
+- **Limit sign-ins per address** in the proxy, for `POST /api/login`. The app allows 10 wrong
+  passwords per account in 15 minutes and limits how many it checks at once. It does not know who is
+  asking, so an outsider who knows an email address can keep that account from signing in.
+- **Backups.** Automatic, daily, encrypted and stored somewhere other than the server. While the
+  server is running, copy the database with `sqlite3 data/app.db ".backup copy.db"`, not by copying
+  the file. Restore one as a test before entering real claims, and again from time to time.
+- **Disk encryption**, because the database itself is not encrypted.
+- **Monitoring** that reports when the app is down, the disk is full or a backup failed.
+- **Updates.** Run `npm audit` regularly, and install updates to Node.js and the server. Back up
+  before each new version, because it may change the database.
+- **Accounts.** Create at least two managers, so that a forgotten password does not need the server.
+- **Personal data.** Decide with a data protection adviser how long claims are kept. The app has no
+  way to delete a claim, and its history cannot be edited.

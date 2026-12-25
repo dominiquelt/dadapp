@@ -1,6 +1,6 @@
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import { diff, recordAudit } from './audit.ts';
+import { assertUnchanged, diff, recordAudit } from './audit.ts';
 import { requireRole } from './auth.ts';
 import type { Db } from './db.ts';
 import { approvalDeadline, assessmentDeadline, type Deadline, loadCalendar } from './deadlines.ts';
@@ -12,6 +12,7 @@ import {
   notes,
   readBody,
   readId,
+  readVersion,
   text,
 } from './http.ts';
 import {
@@ -41,6 +42,8 @@ import { fromWarsaw, toWarsaw } from './warsaw.ts';
 
 export type Claim = {
   id: number;
+  /** The number of the claim's latest history entry, so it grows with every change. */
+  version: number;
   claimNumber: string;
   registrationNumber: string;
   make: string;
@@ -91,7 +94,10 @@ const estimateColumns: Record<EstimateField, string> = {
 };
 
 const selectClaims = `
-  SELECT claims.id, claims.claim_number AS claimNumber,
+  SELECT claims.id,
+    (SELECT coalesce(max(audit_log.id), 0) FROM audit_log
+     WHERE entity_type = 'claim' AND entity_id = claims.id) AS version,
+    claims.claim_number AS claimNumber,
     claims.registration_number AS registrationNumber, claims.make, claims.model,
     claims.author_id AS authorId, author.full_name AS authorName,
     claims.assignee_id AS assigneeId, assignee.full_name AS assigneeName,
@@ -214,10 +220,17 @@ function createClaim(db: Db, author: User, input: z.infer<typeof managerCreateSc
     .immediate();
 }
 
-function updateClaim(db: Db, actor: User, id: number, patch: z.infer<typeof updateSchema>): Claim {
+function updateClaim(
+  db: Db,
+  actor: User,
+  id: number,
+  patch: z.infer<typeof updateSchema>,
+  version: number | null,
+): Claim {
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['updated']);
       const changes = diff<Claim>(before, patch);
       if (Object.keys(changes).length === 0) return before;
       const after = { ...before, ...patch };
@@ -230,10 +243,17 @@ function updateClaim(db: Db, actor: User, id: number, patch: z.infer<typeof upda
     .immediate();
 }
 
-function assignClaim(db: Db, actor: User, id: number, assigneeId: number): Claim {
+function assignClaim(
+  db: Db,
+  actor: User,
+  id: number,
+  assigneeId: number,
+  version: number | null,
+): Claim {
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['assigned']);
       assertActiveAdvisor(db, assigneeId);
       const changes = diff<Claim>(before, { assigneeId });
       if (Object.keys(changes).length === 0) return before;
@@ -254,11 +274,18 @@ const minute = (instant: string) => instant.slice(0, 16);
  * Records, corrects or (with a null date) removes the estimate and its values. `createdAt` is Warsaw
  * time. The estimate cannot be older than the claim or lie in the future.
  */
-function setEstimate(db: Db, actor: User, id: number, input: z.infer<typeof estimateSchema>): Claim {
+function setEstimate(
+  db: Db,
+  actor: User,
+  id: number,
+  input: z.infer<typeof estimateSchema>,
+  version: number | null,
+): Claim {
   const { createdAt: local, ...values } = input;
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['estimate']);
       const [date, time] = local?.split('T') ?? [];
       let estimateCreatedAt = date && time ? fromWarsaw(date, `${time}:00`) : null;
       if (
@@ -313,10 +340,17 @@ function setEstimate(db: Db, actor: User, id: number, input: z.infer<typeof esti
 }
 
 /** Records the date of the vehicle inspection and whether it has taken place. */
-function setInspection(db: Db, actor: User, id: number, date: string | null, done: boolean): Claim {
+function setInspection(
+  db: Db,
+  actor: User,
+  id: number,
+  { date, done }: z.infer<typeof inspectionSchema>,
+  version: number | null,
+): Claim {
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['inspection']);
       const changes = diff<Claim>(before, { inspectionDate: date, inspectionDone: done });
       if (Object.keys(changes).length === 0) return before;
       if (done && !date) throw invalidField('date', 'required');
@@ -336,10 +370,18 @@ function setInspection(db: Db, actor: User, id: number, date: string | null, don
  * Records where the insurer's approval of the estimate stands. Only an approved estimate has an
  * approval date. The 7-day deadline keeps running in every other state.
  */
-function setApproval(db: Db, actor: User, id: number, input: z.infer<typeof approvalSchema>): Claim {
+function setApproval(
+  db: Db,
+  actor: User,
+  id: number,
+  input: z.infer<typeof approvalSchema>,
+  version: number | null,
+): Claim {
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      // Removing the estimate also resets the approval.
+      assertUnchanged(db, id, version, ['approval', 'estimate']);
       const approvedOn = input.status === 'approved' ? (input.approvedOn ?? null) : null;
       const changes = diff<Claim>(before, {
         approvalStatus: input.status,
@@ -375,7 +417,13 @@ function setApproval(db: Db, actor: User, id: number, input: z.infer<typeof appr
  * Records the liability inquiry and the insurer's answer. A date that does not belong to the state
  * is cleared; an answer may be recorded without an inquiry.
  */
-function setLiability(db: Db, actor: User, id: number, input: z.infer<typeof liabilitySchema>): Claim {
+function setLiability(
+  db: Db,
+  actor: User,
+  id: number,
+  input: z.infer<typeof liabilitySchema>,
+  version: number | null,
+): Claim {
   const { status } = input;
   const answered = status === 'confirmed' || status === 'denied';
   const inquiryOn = status === 'not_requested' ? null : input.inquiryOn;
@@ -383,6 +431,7 @@ function setLiability(db: Db, actor: User, id: number, input: z.infer<typeof lia
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['liability']);
       const changes = diff<Claim>(before, {
         liabilityStatus: status,
         liabilityInquiryOn: inquiryOn,
@@ -408,12 +457,19 @@ function setLiability(db: Db, actor: User, id: number, input: z.infer<typeof lia
 }
 
 /** Records the state of the replacement parts order. */
-function setParts(db: Db, actor: User, id: number, input: z.infer<typeof partsSchema>): Claim {
+function setParts(
+  db: Db,
+  actor: User,
+  id: number,
+  input: z.infer<typeof partsSchema>,
+  version: number | null,
+): Claim {
   const { status } = input;
   const orderedOn = status === 'not_ordered' ? null : input.orderedOn;
   return db
     .transaction(() => {
       const before = findAccessibleClaim(db, actor, id);
+      assertUnchanged(db, id, version, ['parts']);
       const changes = diff<Claim>(before, {
         partsStatus: status,
         partsOrderedOn: orderedOn,
@@ -506,22 +562,22 @@ export const claimRoutes = new Hono<AppEnv>()
     const input = await readBody(c, addDocumentSchema);
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
     addClaimDocument(c.var.db, c.var.user.id, claim.id, input);
-    return respond(c, claim);
+    return respond(c, findAccessibleClaim(c.var.db, c.var.user, claim.id));
   })
   .put('/:id/documents/:typeId', async (c) => {
     const { received } = await readBody(c, receivedSchema);
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
     setDocumentReceived(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'), received);
-    return respond(c, claim);
+    return respond(c, findAccessibleClaim(c.var.db, c.var.user, claim.id));
   })
   .delete('/:id/documents/:typeId', (c) => {
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
     removeClaimDocument(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'));
-    return respond(c, claim);
+    return respond(c, findAccessibleClaim(c.var.db, c.var.user, claim.id));
   })
   .put('/:id/inspection', async (c) => {
-    const { date, done } = await readBody(c, inspectionSchema);
-    return respond(c, setInspection(c.var.db, c.var.user, readId(c), date, done));
+    const input = await readBody(c, inspectionSchema);
+    return respond(c, setInspection(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .post('/', async (c) => {
     const schema = c.var.user.role === 'manager' ? managerCreateSchema : createSchema;
@@ -530,37 +586,37 @@ export const claimRoutes = new Hono<AppEnv>()
   })
   .patch('/:id', async (c) => {
     const patch = await readBody(c, updateSchema);
-    return respond(c, updateClaim(c.var.db, c.var.user, readId(c), patch));
+    return respond(c, updateClaim(c.var.db, c.var.user, readId(c), patch, readVersion(c)));
   })
   .put('/:id/assignee', requireRole('manager'), async (c) => {
     const { assigneeId } = await readBody(c, assigneeSchema);
-    return respond(c, assignClaim(c.var.db, c.var.user, readId(c), assigneeId));
+    return respond(c, assignClaim(c.var.db, c.var.user, readId(c), assigneeId, readVersion(c)));
   })
   .put('/:id/estimate', async (c) => {
     const input = await readBody(c, estimateSchema);
-    return respond(c, setEstimate(c.var.db, c.var.user, readId(c), input));
+    return respond(c, setEstimate(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .put('/:id/approval', async (c) => {
     const input = await readBody(c, approvalSchema);
-    return respond(c, setApproval(c.var.db, c.var.user, readId(c), input));
+    return respond(c, setApproval(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .put('/:id/liability', async (c) => {
     const input = await readBody(c, liabilitySchema);
-    return respond(c, setLiability(c.var.db, c.var.user, readId(c), input));
+    return respond(c, setLiability(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .put('/:id/parts', async (c) => {
     const input = await readBody(c, partsSchema);
-    return respond(c, setParts(c.var.db, c.var.user, readId(c), input));
+    return respond(c, setParts(c.var.db, c.var.user, readId(c), input, readVersion(c)));
   })
   .post('/:id/repair-orders', async (c) => {
     const input = await readBody(c, repairOrderSchema);
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
     saveRepairOrder(c.var.db, c.var.user.id, claim.id, input);
-    return respond(c, claim, 201);
+    return respond(c, findAccessibleClaim(c.var.db, c.var.user, claim.id), 201);
   })
   .put('/:id/repair-orders/:orderId', async (c) => {
     const input = await readBody(c, repairOrderSchema);
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
-    saveRepairOrder(c.var.db, c.var.user.id, claim.id, input, readId(c, 'orderId'));
-    return respond(c, claim);
+    saveRepairOrder(c.var.db, c.var.user.id, claim.id, input, readId(c, 'orderId'), readVersion(c));
+    return respond(c, findAccessibleClaim(c.var.db, c.var.user, claim.id));
   });

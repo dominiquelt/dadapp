@@ -41,6 +41,12 @@ export function createApp(db: Db) {
         },
       }),
     )
+    // Read the body before checking who is asking. Otherwise someone could start a request, lose
+    // their access while slowly sending the rest, and still have it carried out.
+    .use(async (c, next) => {
+      if (c.req.method !== 'GET' && c.req.method !== 'HEAD') await c.req.text();
+      await next();
+    })
     .route('/', publicRoutes)
     .use(requireSession)
     .route('/', sessionRoutes)

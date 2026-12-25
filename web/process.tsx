@@ -25,8 +25,8 @@ type FormProps = { claim: ClaimView; onSaved: (claim: ClaimView) => void; onClos
 
 const today = () => toWarsaw(Date.now()).date;
 
-async function send(method: string, path: string, body: object) {
-  return (await api<{ claim: ClaimView }>(method, path, body)).claim;
+async function send(method: string, path: string, body: object, version?: number) {
+  return (await api<{ claim: ClaimView }>(method, path, body, version)).claim;
 }
 
 function StatusSelect<T extends string>({
@@ -110,7 +110,7 @@ export function ApprovalForm({ claim, onSaved, onClose }: FormProps) {
   const [notes, setNotes] = useState(claim.approvalNotes);
   const { submit, pending, error, fields } = useSubmit(async () => {
     const body = { status, approvedOn: status === 'approved' ? approvedOn || null : null, notes };
-    onSaved(await send('PUT', `/claims/${claim.id}/approval`, body));
+    onSaved(await send('PUT', `/claims/${claim.id}/approval`, body, claim.version));
   });
   return (
     <form onSubmit={submit} noValidate>
@@ -164,7 +164,7 @@ export function LiabilityForm({ claim, onSaved, onClose }: FormProps) {
       inquiryOn: inquiryOn || null,
       answeredOn: answered ? answeredOn || null : null,
     };
-    onSaved(await send('PUT', `/claims/${claim.id}/liability`, body));
+    onSaved(await send('PUT', `/claims/${claim.id}/liability`, body, claim.version));
   });
   return (
     <form onSubmit={submit} noValidate>
@@ -213,7 +213,7 @@ export function PartsForm({ claim, onSaved, onClose }: FormProps) {
   const [notes, setNotes] = useState(claim.partsNotes);
   const { submit, pending, error, fields } = useSubmit(async () => {
     const body = { status, orderedOn: status === 'not_ordered' ? null : orderedOn || null, notes };
-    onSaved(await send('PUT', `/claims/${claim.id}/parts`, body));
+    onSaved(await send('PUT', `/claims/${claim.id}/parts`, body, claim.version));
   });
   return (
     <form onSubmit={submit} noValidate>
@@ -283,7 +283,7 @@ export function RepairOrderForm({ claim, order, onSaved, onClose }: FormProps & 
   const { submit, pending, error, fields } = useSubmit(async () => {
     const path = `/claims/${claim.id}/repair-orders`;
     const body = { createdOn, status, notes };
-    onSaved(await (order ? send('PUT', `${path}/${order.id}`, body) : send('POST', path, body)));
+    onSaved(await (order ? send('PUT', `${path}/${order.id}`, body, claim.version) : send('POST', path, body)));
   });
   return (
     <form onSubmit={submit} noValidate>

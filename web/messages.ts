@@ -10,6 +10,7 @@ const messages: Record<string, string> = {
   not_found: 'Nie znaleziono tego rekordu.',
   forbidden: 'Nie masz uprawnień do tej czynności.',
   unauthenticated: 'Sesja wygasła. Zaloguj się ponownie.',
+  busy: 'Serwer jest teraz przeciążony. Spróbuj ponownie za chwilę.',
   // Fields
   required: 'To pole jest wymagane.',
   too_long: 'Wpisana wartość jest za długa.',
@@ -22,6 +23,8 @@ const messages: Record<string, string> = {
   wrong_password: 'Obecne hasło jest nieprawidłowe.',
   invalid_assignee: 'Wybierz doradcę z aktywnym kontem.',
   // Claims and holidays
+  claim_changed:
+    'Ktoś w międzyczasie zmienił te dane. Zamknij okno, sprawdź aktualny stan i wprowadź zmianę ponownie.',
   invalid_date: 'Podaj prawidłową datę.',
   in_future: 'Data nie może być z przyszłości.',
   before_claim: 'Kosztorys nie może być wcześniejszy niż zgłoszenie szkody.',

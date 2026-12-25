@@ -35,7 +35,7 @@ function EditForm({ claim, onSaved, onClose }: FormProps) {
     model: claim.model,
   });
   const { submit, pending, error, fields } = useSubmit(async () => {
-    onSaved((await api<{ claim: ClaimView }>('PATCH', `/claims/${claim.id}`, value)).claim);
+    onSaved((await api<{ claim: ClaimView }>('PATCH', `/claims/${claim.id}`, value, claim.version)).claim);
   });
   return (
     <form onSubmit={submit} noValidate>
@@ -50,7 +50,7 @@ function AssignForm({ claim, onSaved, onClose }: FormProps) {
   const [assigneeId, setAssigneeId] = useState(String(claim.assigneeId));
   const { submit, pending, error, fields } = useSubmit(async () => {
     const path = `/claims/${claim.id}/assignee`;
-    onSaved((await api<{ claim: ClaimView }>('PUT', path, { assigneeId: Number(assigneeId) })).claim);
+    onSaved((await api<{ claim: ClaimView }>('PUT', path, { assigneeId: Number(assigneeId) }, claim.version)).claim);
   });
   return (
     <form onSubmit={submit} noValidate>
@@ -83,7 +83,7 @@ function EstimateForm({ claim, onSaved, onClose }: FormProps) {
       >,
   );
   const save = async (body: object) => {
-    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/estimate`, body)).claim);
+    onSaved((await api<{ claim: ClaimView }>('PUT', `/claims/${claim.id}/estimate`, body, claim.version)).claim);
   };
   const saving = useSubmit(() =>
     save({
@@ -222,16 +222,19 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
   const [editing, setEditing] = useState<Editing | null>(null);
   // Remounts the timeline so that it shows the change just made.
   const [version, setVersion] = useState(0);
-  const close = () => setEditing(null);
-  const form = {
-    claim,
-    onClose: close,
-    onSaved: () => {
-      close();
-      setVersion((current) => current + 1);
-      onSaved();
-    },
+  // A form keeps the claim it was opened with, so that a reload cannot make outdated values look new.
+  const [opened, setOpened] = useState(claim);
+  const open = (next: Editing) => {
+    setOpened(claim);
+    setEditing(next);
   };
+  // Also reloads after cancelling, because the save may have been refused as outdated.
+  const close = () => {
+    setEditing(null);
+    setVersion((current) => current + 1);
+    onSaved();
+  };
+  const form = { claim: opened, onClose: close, onSaved: close };
 
   return (
     <main>
@@ -240,7 +243,7 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
         <h1>
           {claim.registrationNumber} · {claim.make} {claim.model}
         </h1>
-        <button type="button" onClick={() => setEditing('details')}>Edytuj dane</button>
+        <button type="button" onClick={() => open('details')}>Edytuj dane</button>
       </div>
       <dl className="details">
         <div><dt>Numer szkody</dt><dd>{claim.claimNumber}</dd></div>
@@ -249,7 +252,7 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
           <dd>
             {claim.assigneeName}{' '}
             {me.role === 'manager' && (
-              <button type="button" className="link" onClick={() => setEditing('assignee')}>Zmień</button>
+              <button type="button" className="link" onClick={() => open('assignee')}>Zmień</button>
             )}
           </dd>
         </div>
@@ -262,7 +265,7 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
         <section className="panel">
           <h2>Oględziny pojazdu</h2>
           <InspectionStatus claim={claim} />
-          <button type="button" onClick={() => setEditing('inspection')}>Zapisz oględziny</button>
+          <button type="button" onClick={() => open('inspection')}>Zapisz oględziny</button>
         </section>
         <section className="panel">
           <h2>Ocena techniczna i kosztorys</h2>
@@ -282,16 +285,16 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
               ))}
             </dl>
           )}
-          <button type="button" onClick={() => setEditing('estimate')}>
+          <button type="button" onClick={() => open('estimate')}>
             {claim.estimateCreatedAt ? 'Popraw kosztorys' : 'Zapisz sporządzenie'}
           </button>
         </section>
-        <ApprovalPanel claim={claim} onEdit={() => setEditing('approval')} />
-        <LiabilityPanel claim={claim} onEdit={() => setEditing('liability')} />
-        <PartsPanel claim={claim} onEdit={() => setEditing('parts')} />
+        <ApprovalPanel claim={claim} onEdit={() => open('approval')} />
+        <LiabilityPanel claim={claim} onEdit={() => open('liability')} />
+        <PartsPanel claim={claim} onEdit={() => open('parts')} />
       </div>
 
-      <RepairOrdersPanel claim={claim} onEdit={(order) => setEditing({ order })} />
+      <RepairOrdersPanel claim={claim} onEdit={(order) => open({ order })} />
 
       <DocumentsPanel
         claimId={claim.id}

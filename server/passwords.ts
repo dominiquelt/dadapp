@@ -5,22 +5,48 @@ import { z } from 'zod';
 const cost = { N: 2 ** 15, r: 8, p: 3 };
 const keyLength = 32;
 
+// Hashing uses the same few threads that read files, so without a limit a flood of sign-ins would
+// also stop the app's pages from loading.
+const maxRunning = 2;
+const maxWaiting = 20;
+let running = 0;
+const waiting: (() => void)[] = [];
+
+/** Whether anonymous requests that need hashing should be turned away for now. */
+export const passwordsBusy = () => waiting.length >= maxWaiting;
+
+async function takeTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (running < maxRunning) running += 1;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await work();
+  } finally {
+    // The turn passes straight to the next in line, so `running` only drops when nobody waits.
+    const next = waiting.shift();
+    if (next) next();
+    else running -= 1;
+  }
+}
+
 export const newPasswordSchema = z
   .string({ error: 'required' })
   .min(12, 'password_too_short')
   .max(200, 'too_long');
 
 function derive(password: string, salt: Buffer, length: number, options: ScryptOptions) {
-  return new Promise<Buffer>((resolve, reject) => {
-    // Normalised so that Polish letters match regardless of how the keyboard composes them.
-    scrypt(
-      password.normalize('NFC'),
-      salt,
-      length,
-      { ...options, maxmem: 128 * 1024 * 1024 },
-      (error, key) => (error ? reject(error) : resolve(key)),
-    );
-  });
+  return takeTurn(
+    () =>
+      new Promise<Buffer>((resolve, reject) => {
+        // Normalised so that Polish letters match regardless of how the keyboard composes them.
+        scrypt(
+          password.normalize('NFC'),
+          salt,
+          length,
+          { ...options, maxmem: 128 * 1024 * 1024 },
+          (error, key) => (error ? reject(error) : resolve(key)),
+        );
+      }),
+  );
 }
 
 /** Format: scrypt$N$r$p$salt$key. The cost is stored so it can be raised later. */
