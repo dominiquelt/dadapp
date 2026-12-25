@@ -3,14 +3,105 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { ClaimView } from '../server/claims.ts';
 import type { User } from '../server/users.ts';
 import { api } from './api.ts';
-import { DeadlineStatus, formatDateTime } from './deadline.tsx';
-import { ErrorNote, Field, LoadState, Select, SubmitButton, useLoad, useSubmit } from './form.tsx';
+import { DeadlineStatus, formatDateTime, useNow } from './deadline.tsx';
+import { ErrorNote, Field, LoadState, Select, SubmitButton, useLoad, useRefresh, useSubmit } from './form.tsx';
+import {
+  filterClaims,
+  filterKeys,
+  type Filters,
+  sortClaims,
+  sortNames,
+  type Sort,
+  stageNames,
+  stageOf,
+} from './overview.ts';
+
+type SetParam = (key: string, value: string) => void;
+
+function ClaimFilters({
+  claims,
+  filters,
+  sort,
+  manager,
+  onParam,
+}: {
+  claims: ClaimView[];
+  filters: Filters;
+  sort: Sort;
+  manager: boolean;
+  onParam: SetParam;
+}) {
+  const advisors = [...new Map(claims.map((claim) => [claim.assigneeId, claim.assigneeName]))].toSorted(
+    (a, b) => a[1].localeCompare(b[1], 'pl'),
+  );
+  const field = (key: keyof Filters, label: string, type = 'search') => (
+    <Field
+      label={label}
+      type={type}
+      autoComplete="off"
+      value={filters[key] ?? ''}
+      onValue={(value) => onParam(key, value)}
+    />
+  );
+  const select = (key: keyof Filters, label: string, options: [string | number, string][]) => (
+    <Select label={label} value={filters[key] ?? ''} onValue={(value) => onParam(key, value)}>
+      <option value="">Wszystkie</option>
+      {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+    </Select>
+  );
+  return (
+    <search className="filters">
+      {field('numer', 'Numer szkody')}
+      {field('rejestracja', 'Numer rejestracyjny')}
+      {field('pojazd', 'Marka i model')}
+      {manager && select('doradca', 'Doradca', advisors)}
+      {select('etap', 'Etap', [
+        ['ocena', stageNames.assessment],
+        ['zatwierdzenie', stageNames.approval],
+        ['zatwierdzone', stageNames.approved],
+      ])}
+      {select('termin', 'Termin', [
+        ['po', 'Po terminie'],
+        ['blisko', 'Termin blisko'],
+        ['w', 'W terminie'],
+      ])}
+      {field('od', 'Utworzono od', 'date')}
+      {field('do', 'Utworzono do', 'date')}
+      <Select label="Sortowanie" value={sort} onValue={(value) => onParam('sortuj', value)}>
+        {Object.entries(sortNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </Select>
+    </search>
+  );
+}
 
 export function ClaimsPage({ me }: { me: User }) {
   const manager = me.role === 'manager';
   const [params, setParams] = useSearchParams();
   const scope = manager && params.get('zakres') !== 'moje' ? 'all' : 'mine';
   const { data, error, reload } = useLoad<{ claims: ClaimView[] }>(`/claims?scope=${scope}`);
+  useRefresh(reload);
+  const now = useNow();
+
+  // Filters and sorting live in the address, so they survive going into a claim and back.
+  const filters: Filters = Object.fromEntries(filterKeys.map((key) => [key, params.get(key) ?? '']));
+  const filtered = filterKeys.some((key) => filters[key]);
+  const requested = params.get('sortuj') ?? '';
+  const sort: Sort = Object.hasOwn(sortNames, requested) ? (requested as Sort) : 'termin';
+  const shown = sortClaims(filterClaims(data?.claims ?? [], filters, now), sort);
+  const setParam: SetParam = (key, value) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  const clearFilters = () => {
+    for (const key of filterKeys) params.delete(key);
+    setParams(params, { replace: true });
+  };
 
   return (
     <main>
@@ -22,7 +113,7 @@ export function ClaimsPage({ me }: { me: User }) {
         <fieldset className="tabs">
           <legend className="visually-hidden">Zakres listy</legend>
           <label>
-            <input type="radio" name="scope" checked={scope === 'all'} onChange={() => setParams({})} />
+            <input type="radio" name="scope" checked={scope === 'all'} onChange={() => setParam('zakres', '')} />
             <span>Wszystkie szkody</span>
           </label>
           <label>
@@ -30,7 +121,7 @@ export function ClaimsPage({ me }: { me: User }) {
               type="radio"
               name="scope"
               checked={scope === 'mine'}
-              onChange={() => setParams({ zakres: 'moje' })}
+              onChange={() => setParam('zakres', 'moje')}
             />
             <span>Moje szkody</span>
           </label>
@@ -39,6 +130,24 @@ export function ClaimsPage({ me }: { me: User }) {
       <LoadState data={data} error={error} onRetry={reload} />
       {data?.claims.length === 0 && <p className="muted">Nie ma jeszcze żadnych szkód.</p>}
       {data && data.claims.length > 0 && (
+        <>
+          <ClaimFilters
+            claims={data.claims}
+            filters={filters}
+            sort={sort}
+            manager={manager}
+            onParam={setParam}
+          />
+          <div className="page-header">
+            <output className="muted">Liczba szkód: {shown.length} z {data.claims.length}</output>
+            {filtered && <button type="button" onClick={clearFilters}>Wyczyść filtry</button>}
+          </div>
+        </>
+      )}
+      {data && data.claims.length > 0 && shown.length === 0 && (
+        <p className="muted">Żadna szkoda nie pasuje do filtrów.</p>
+      )}
+      {shown.length > 0 && (
         <table>
           <thead>
             <tr>
@@ -46,12 +155,13 @@ export function ClaimsPage({ me }: { me: User }) {
               <th scope="col">Numer szkody</th>
               <th scope="col">Doradca</th>
               <th scope="col">Utworzono</th>
+              <th scope="col">Etap</th>
               <th scope="col">Ocena i kosztorys (48 godz.)</th>
               <th scope="col">Zatwierdzenie (7 dni)</th>
             </tr>
           </thead>
           <tbody>
-            {data.claims.map((claim) => (
+            {shown.map((claim) => (
               <tr key={claim.id}>
                 <th scope="row">
                   <Link to={`/szkody/${claim.id}`}>{claim.registrationNumber}</Link>
@@ -60,6 +170,7 @@ export function ClaimsPage({ me }: { me: User }) {
                 <td data-label="Numer szkody">{claim.claimNumber}</td>
                 <td data-label="Doradca">{claim.assigneeName}</td>
                 <td data-label="Utworzono">{formatDateTime(claim.createdAt)}</td>
+                <td data-label="Etap">{stageNames[stageOf(claim)]}</td>
                 <td data-label="Ocena i kosztorys">
                   <DeadlineStatus deadline={claim.assessmentDeadline} />
                 </td>
