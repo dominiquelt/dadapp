@@ -22,49 +22,67 @@ async function office() {
   return { ...base, manager, anna, piotr, claim: data.claim, path, history };
 }
 
-test('the document list is managed by managers, without duplicates', async () => {
-  const { manager, anna } = await office();
+test('document names that differ only in case, accents or spacing count as the same', async () => {
+  const { manager, anna, path } = await office();
   assert.equal((await anna.call('GET', '/api/document-types')).status, 403);
   assert.equal((await anna.call('POST', '/api/document-types', { name: 'X' })).status, 403);
   assert.equal((await anna.call('PATCH', '/api/document-types/1', { isActive: false })).status, 403);
 
-  assert.equal((await manager.call('POST', '/api/document-types', { name: '  Świadectwo  ' })).status, 201);
-  const again = await manager.call('POST', '/api/document-types', { name: 'świadectwo' });
-  assert.equal(again.data.error.fields.name, 'document_exists');
-  const blank = await manager.call('POST', '/api/document-types', { name: '   ' });
-  assert.equal(blank.data.error.fields.name, 'required');
-  assert.equal((await manager.call('PATCH', '/api/document-types/99', { name: 'Y' })).status, 404);
-  const renamed = await manager.call('PATCH', '/api/document-types/1', { name: 'ŚWIADECTWO' });
-  assert.equal(renamed.data.documentTypes[0].name, 'ŚWIADECTWO');
+  const made = await anna.call('POST', `${path}/documents`, { name: '  Zdjęcie   szkody ' });
+  assert.equal(made.status, 200);
+  assert.deepEqual(made.data.claim.documents, { required: 1, received: 0, missing: ['Zdjęcie szkody'] });
+  for (const name of ['zdjęcie szkody', 'ZDJECIE SZKODY', 'zdjecie-szkody', 'Zdjęcie  szkody.']) {
+    const again = await anna.call('POST', `${path}/documents`, { name });
+    assert.equal(again.data.error.fields.name, 'document_exists', name);
+    assert.equal((await manager.call('POST', '/api/document-types', { name })).status, 409, name);
+  }
+  await manager.call('POST', '/api/document-types', { name: 'Oświadczenie o szkodzie' });
+  const collide = await manager.call('PATCH', '/api/document-types/2', { name: 'zdjecie szkody' });
+  assert.equal(collide.data.error.fields.name, 'document_exists');
+  // "ł" counts as "l".
+  await manager.call('POST', '/api/document-types', { name: 'Polisa sprawcy - ł' });
+  assert.equal((await manager.call('POST', '/api/document-types', { name: 'polisa sprawcy l' })).status, 409);
+  assert.equal((await anna.call('POST', `${path}/documents`, { name: '   ' })).status, 400);
+  assert.equal((await anna.call('POST', `${path}/documents`, { name: '---' })).status, 400);
+  assert.equal((await anna.call('POST', `${path}/documents`, { name: 'Y', typeId: 1 })).status, 400);
+  const renamed = await manager.call('PATCH', '/api/document-types/1', { name: 'ZDJĘCIE SZKODY' });
+  assert.equal(renamed.data.documentTypes[0].name, 'ZDJĘCIE SZKODY', 'own name may change case');
 });
 
-test('each claim tracks which documents are received, missing or not applicable', async () => {
+test('each claim has its own required documents, received or missing', async () => {
   const { manager, anna, claim, path, history } = await office();
   assert.deepEqual(claim.documents, { required: 0, received: 0, missing: [] });
   for (const name of ['A', 'B', 'C']) await manager.call('POST', '/api/document-types', { name });
 
-  await anna.call('PUT', `${path}/documents/1`, { status: 'received' });
-  const marked = await anna.call('PUT', `${path}/documents/2`, { status: 'not_applicable' });
-  assert.deepEqual(marked.data.claim.documents, { required: 2, received: 1, missing: ['C'] });
-  await anna.call('PUT', `${path}/documents/2`, { status: 'not_applicable' });
-  assert.equal((await history()).length, 2, 'saving the same status is not a change');
-  assert.equal((await anna.call('PUT', `${path}/documents/9`, { status: 'received' })).status, 404);
-  assert.equal((await anna.call('PUT', `${path}/documents/1`, { status: 'x' })).status, 400);
+  await anna.call('POST', `${path}/documents`, { typeId: 1 });
+  await anna.call('POST', `${path}/documents`, { typeId: 2 });
+  await anna.call('POST', `${path}/documents`, { typeId: 2 });
+  const marked = await anna.call('PUT', `${path}/documents/1`, { received: true });
+  assert.deepEqual(marked.data.claim.documents, { required: 2, received: 1, missing: ['B'] });
+  await anna.call('PUT', `${path}/documents/1`, { received: true });
+  assert.equal((await history()).length, 3, 'saving the same thing twice is not a change');
+  assert.equal((await anna.call('PUT', `${path}/documents/3`, { received: true })).status, 404);
+  assert.equal((await anna.call('POST', `${path}/documents`, { typeId: 9 })).status, 404);
 
-  // Withdrawn documents stay where something was recorded, and keep their old name in the history.
+  // A withdrawn document cannot be chosen, but stays where it already is.
   for (const id of [1, 3]) await manager.call('PATCH', `/api/document-types/${id}`, { isActive: false });
   await manager.call('PATCH', '/api/document-types/1', { name: 'A2' });
+  assert.equal((await anna.call('POST', `${path}/documents`, { typeId: 3 })).status, 404);
+  const withdrawn = await anna.call('POST', `${path}/documents`, { name: 'c' });
+  assert.equal(withdrawn.data.error.fields.name, 'document_withdrawn');
   const { documents } = (await anna.call('GET', `${path}/documents`)).data;
   assert.deepEqual(
-    documents.map((item: { name: string; status: string }) => [item.name, item.status]),
-    [['A2', 'received'], ['B', 'not_applicable']],
+    documents.map((item: { name: string; received: boolean }) => [item.name, item.received]),
+    [['A2', true], ['B', false]],
   );
-  assert.equal((await anna.call('PUT', `${path}/documents/3`, { status: 'received' })).status, 404);
   assert.equal((await history())[0].changes.document.to, 'A');
 
-  await anna.call('PUT', `${path}/documents/2`, { status: 'missing' });
-  const list = (await manager.call('GET', '/api/claims')).data.claims;
-  assert.deepEqual(list[0].documents, { required: 2, received: 1, missing: ['B'] });
+  const removed = await anna.call('DELETE', `${path}/documents/1`);
+  assert.deepEqual(removed.data.claim.documents, { required: 1, received: 0, missing: ['B'] });
+  await anna.call('DELETE', `${path}/documents/1`);
+  const entries = await history();
+  assert.equal(entries.length, 4);
+  assert.deepEqual(entries[3].changes.documentStatus, { from: 'received', to: null });
 });
 
 test('the inspection has a date and can be marked done once it has happened', async () => {
@@ -121,12 +139,16 @@ test('another advisor cannot see or change documents, inspection or estimate', a
   await manager.call('POST', '/api/document-types', { name: 'A' });
   const hidden = [
     await piotr.call('GET', `${path}/documents`),
-    await piotr.call('PUT', `${path}/documents/1`, { status: 'received' }),
+    await piotr.call('POST', `${path}/documents`, { typeId: 1 }),
+    await piotr.call('POST', `${path}/documents`, { name: 'Nowy' }),
+    await piotr.call('PUT', `${path}/documents/1`, { received: true }),
+    await piotr.call('DELETE', `${path}/documents/1`),
     await piotr.call('PUT', `${path}/inspection`, { date: day(), done: true }),
     await piotr.call('PUT', `${path}/estimate`, { createdAt: nowLocal(), totalNet: 1 }),
   ];
-  assert.deepEqual(hidden.map(({ status }) => status), [404, 404, 404, 404]);
+  assert.deepEqual(hidden.map(({ status }) => status), [404, 404, 404, 404, 404, 404, 404]);
   assert.equal(db.prepare('SELECT count(*) FROM claim_documents').pluck().get(), 0);
+  assert.equal(db.prepare('SELECT count(*) FROM document_types').pluck().get(), 1);
 });
 
 test('amounts are read as they are typed in Poland', () => {

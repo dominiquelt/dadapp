@@ -38,9 +38,12 @@ Deadlines are calculated when shown, so editing the list also changes those of e
 
 Neither documents nor photos are uploaded; the app only records information about them.
 
-- Managers edit the required documents on the "Dokumenty" page. Every claim, including existing ones,
-  needs each document on the list until it is marked received or not applicable.
-- A withdrawn document stays only on claims where it was received or marked not applicable.
+- Each claim has its own list of required documents, picked in a multi-select box. Each one is
+  received or missing. A document that was not picked is not needed.
+- Anyone working on a claim can add a new name. Names that differ only in letter case, Polish
+  diacritics, spaces or punctuation count as the same, and are refused.
+- Managers rename and withdraw names on the "Dokumenty" page. A withdrawn name cannot be picked, and
+  stays on claims that already have it.
 - The inspection has a date, which may be a planned one, and a done mark.
 - The estimate values are typed in by hand and are all optional. They are sent to
   `PUT /api/claims/:id/estimate` as plain numbers, so a later PDF reader only needs to fill the form.

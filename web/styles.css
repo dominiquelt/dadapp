@@ -549,31 +549,92 @@ tr.inactive {
   text-align: right;
 }
 
-.checklist {
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.checklist li {
+.chip {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-.checklist li.is-missing {
   color: var(--warning);
   background: var(--warning-surface);
+  border-radius: 6px;
 }
 
-.checklist select {
-  min-height: 36px;
-  padding: 4px 8px;
+.chip.is-received {
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.chip label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 4px 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.chip button {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 1.25rem;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+
+.picker {
+  position: relative;
+  max-width: 480px;
+}
+
+.picker input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
   font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+}
+
+.picker-menu {
+  position: absolute;
+  z-index: 1;
+  width: 100%;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(15 35 45 / 18%);
+}
+
+.picker-menu p {
+  padding: 8px 12px;
+}
+
+.picker-menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picker-menu li {
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.picker-menu li[aria-selected='true'] {
+  background: #e6eef2;
 }
 
 /* Below this width the claim list shows one card per claim. */

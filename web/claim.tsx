@@ -7,7 +7,7 @@ import { toWarsaw } from '../server/warsaw.ts';
 import { api } from './api.ts';
 import { AdvisorSelect, ClaimInputs } from './claims.tsx';
 import { DeadlineStatus, formatDate, formatDateTime } from './deadline.tsx';
-import { DocumentsPanel, statusNames } from './documents.tsx';
+import { describeDocument, DocumentsPanel } from './documents.tsx';
 import { estimateLabels, formatEstimate, inputAmount, readAmount } from './estimate.ts';
 import { Dialog, ErrorNote, Field, LoadState, SubmitButton, useLoad, useSubmit } from './form.tsx';
 import { InspectionForm, InspectionStatus } from './inspection.tsx';
@@ -159,7 +159,6 @@ const fieldNames: Record<string, string> = {
 };
 
 const dayOrNone = (date: unknown) => (date ? formatDate(String(date)) : 'brak');
-const statusName = (status: unknown) => statusNames[status as keyof typeof statusNames];
 
 function describe({ action, changes }: TimelineEntry): string[] {
   const { assigneeId, estimateCreatedAt, estimateApprovedOn } = changes;
@@ -193,7 +192,7 @@ function describe({ action, changes }: TimelineEntry): string[] {
     return lines;
   }
   if (action === 'document' && document && documentStatus) {
-    return [`Dokument „${document.to}”: ${statusName(documentStatus.from)} → ${statusName(documentStatus.to)}`];
+    return [describeDocument(String(document.to), documentStatus.from, documentStatus.to)];
   }
   if (action === 'approval' && estimateApprovedOn) {
     const { from, to } = estimateApprovedOn;
@@ -329,7 +328,6 @@ function ClaimDetails({ claim, me, onSaved }: { claim: ClaimView; me: User; onSa
 
       <DocumentsPanel
         claimId={claim.id}
-        manager={me.role === 'manager'}
         onSaved={() => {
           setVersion((current) => current + 1);
           onSaved();

@@ -61,6 +61,11 @@ export const stageParams: Record<string, Stage> = {
 const fold = (value: string) => value.toLocaleLowerCase('pl');
 const squash = (value: string) => fold(value).replace(/\s+/g, '');
 
+function documentsParam({ documents }: ClaimView) {
+  if (documents.required === 0) return 'niewybrane';
+  return documents.missing.length > 0 ? 'braki' : 'komplet';
+}
+
 export function filterClaims(claims: ClaimView[], filters: Filters, now: number): ClaimView[] {
   const { numer, rejestracja, pojazd, doradca, od, etap, termin, ogledziny, dokumenty } = filters;
   const to = filters.do;
@@ -78,7 +83,7 @@ export function filterClaims(claims: ClaimView[], filters: Filters, now: number)
       (!etap || stageOf(claim) === stageParams[etap]) &&
       (!termin || urgencyOf(claim, now) === urgencyParams[termin]) &&
       (!ogledziny || ogledziny === (claim.inspectionDone ? 'wykonane' : 'czeka')) &&
-      (!dokumenty || dokumenty === (claim.documents.missing.length > 0 ? 'braki' : 'komplet'))
+      (!dokumenty || dokumenty === documentsParam(claim))
     );
   });
 }

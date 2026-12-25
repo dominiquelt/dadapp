@@ -33,7 +33,8 @@ const messages: Record<string, string> = {
   invalid_number: 'Podaj liczbę nie mniejszą niż 0, z najwyżej dwoma miejscami po przecinku.',
   number_too_big: 'Wartość jest za duża.',
   // Documents
-  document_exists: 'Taki dokument jest już na liście (być może wycofany).',
+  document_exists: 'Dokument o takiej nazwie jest już na liście. Wybierz go z listy.',
+  document_withdrawn: 'Dokument o takiej nazwie został wycofany. Przywrócić go może kierownik.',
   // Sign-in and accounts
   invalid_credentials: 'Nieprawidłowy adres e-mail lub hasło.',
   too_many_attempts: 'Zbyt wiele prób. Spróbuj ponownie za 15 minut.',

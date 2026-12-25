@@ -73,7 +73,8 @@ function ClaimFilters({
       ])}
       {select('dokumenty', 'Dokumenty', [
         ['braki', 'Brakuje dokumentów'],
-        ['komplet', 'Niczego nie brakuje'],
+        ['komplet', 'Komplet'],
+        ['niewybrane', 'Nie wybrano'],
       ])}
       {field('od', 'Utworzono od', 'date')}
       {field('do', 'Utworzono do', 'date')}

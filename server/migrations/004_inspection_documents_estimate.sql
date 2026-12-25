@@ -13,7 +13,7 @@ ALTER TABLE claims ADD COLUMN estimate_painting_materials INTEGER
   CHECK (estimate_painting_materials >= 0);
 ALTER TABLE claims ADD COLUMN estimate_parts_cost INTEGER CHECK (estimate_parts_cost >= 0);
 
--- The documents a claim needs, edited by managers. Deactivated, never deleted.
+-- The names documents can be chosen from. Deactivated, never deleted.
 -- The documents themselves are not stored; only whether they have been received.
 CREATE TABLE document_types (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -21,10 +21,10 @@ CREATE TABLE document_types (
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
 ) STRICT;
 
--- A claim without a row for a document type is still missing that document.
+-- The documents required for each claim.
 CREATE TABLE claim_documents (
   claim_id INTEGER NOT NULL REFERENCES claims (id),
   document_type_id INTEGER NOT NULL REFERENCES document_types (id),
-  status TEXT NOT NULL CHECK (status IN ('received', 'not_applicable')),
+  received INTEGER NOT NULL DEFAULT 0 CHECK (received IN (0, 1)),
   PRIMARY KEY (claim_id, document_type_id)
 ) STRICT;

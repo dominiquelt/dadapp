@@ -48,7 +48,7 @@ function Row({ type, onRename, onDone }: { type: DocumentType; onRename: () => v
     <tr className={type.isActive ? undefined : 'inactive'}>
       <th scope="row">{type.name}</th>
       <td data-label="Stan">
-        {type.isActive ? 'Wymagany' : 'Wycofany'}
+        {type.isActive ? 'Do wyboru' : 'Wycofany'}
         <ErrorNote error={error} />
       </td>
       <td className="row-actions">
@@ -76,8 +76,8 @@ export function DocumentTypesPage() {
     <main>
       <h1>Wymagane dokumenty</h1>
       <p className="muted">
-        Każda szkoda, także istniejąca, wymaga dokumentów z tej listy. W szkodzie można oznaczyć dokument
-        jako „Nie dotyczy”. Wycofany dokument pozostaje tylko tam, gdzie już go otrzymano lub oznaczono.
+        Z tej listy wybiera się dokumenty wymagane w szkodzie. Nową nazwę można też dodać od razu w
+        szkodzie. Wycofanego dokumentu nie można już wybrać, ale pozostaje w szkodach, w których jest.
       </p>
       <LoadState data={data} error={error} onRetry={reload} />
       {data && (

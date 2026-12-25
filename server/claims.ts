@@ -14,10 +14,14 @@ import {
   text,
 } from './http.ts';
 import {
-  documentStatusSchema,
+  addClaimDocument,
+  addDocumentSchema,
   type DocumentSummary,
+  listTypes,
   loadChecklists,
-  setDocumentStatus,
+  receivedSchema,
+  removeClaimDocument,
+  setDocumentReceived,
   summarise,
 } from './documents.ts';
 import { type EstimateField, estimateFields, type EstimateValues } from './estimate.ts';
@@ -368,12 +372,23 @@ export const claimRoutes = new Hono<AppEnv>()
   )
   .get('/:id/documents', (c) => {
     const { id } = findAccessibleClaim(c.var.db, c.var.user, readId(c));
-    return c.json({ documents: loadChecklists(c.var.db, [id]).get(id) });
+    return c.json({ documents: loadChecklists(c.var.db, [id]).get(id), options: listTypes(c.var.db) });
+  })
+  .post('/:id/documents', async (c) => {
+    const input = await readBody(c, addDocumentSchema);
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    addClaimDocument(c.var.db, c.var.user.id, claim.id, input);
+    return respond(c, claim);
   })
   .put('/:id/documents/:typeId', async (c) => {
-    const { status } = await readBody(c, documentStatusSchema);
+    const { received } = await readBody(c, receivedSchema);
     const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
-    setDocumentStatus(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'), status);
+    setDocumentReceived(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'), received);
+    return respond(c, claim);
+  })
+  .delete('/:id/documents/:typeId', (c) => {
+    const claim = findAccessibleClaim(c.var.db, c.var.user, readId(c));
+    removeClaimDocument(c.var.db, c.var.user.id, claim.id, readId(c, 'typeId'));
     return respond(c, claim);
   })
   .put('/:id/inspection', async (c) => {

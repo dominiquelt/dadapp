@@ -38,7 +38,7 @@ const estimated = {
   estimateCreatedAt: '2027-03-02T09:00:00.000Z',
   assessmentDeadline: deadline('2027-03-03T09:00:00.000Z', '2027-03-02T09:00:00.000Z'),
 };
-const soon = claim(1);
+const soon = claim(1, { documents: { required: 1, received: 1, missing: [] } });
 const overdue = claim(2, {
   ...estimated,
   createdAt: '2027-03-01T09:00:00.000Z',
@@ -93,7 +93,8 @@ test('every filter narrows the list, and they combine', () => {
   assert.deepEqual(found({ ogledziny: 'czeka' }), [1, 2, 3]);
   assert.deepEqual(found({ ogledziny: 'wykonane' }), [4]);
   assert.deepEqual(found({ dokumenty: 'braki' }), [4]);
-  assert.deepEqual(found({ dokumenty: 'komplet' }), [1, 2, 3]);
+  assert.deepEqual(found({ dokumenty: 'komplet' }), [1]);
+  assert.deepEqual(found({ dokumenty: 'niewybrane' }), [2, 3]);
   // A value typed into the address by hand matches nothing instead of being ignored.
   assert.deepEqual(found({ etap: 'xyz' }), []);
 });
